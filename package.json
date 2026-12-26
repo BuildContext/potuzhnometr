@@ -1,0 +1,23 @@
+{
+  "name": "potuzhnometr",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "phone": "npm run build && vite preview --host",
+    "test": "node --test tests/*.test.ts",
+    "bot": "node tools/bot.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "@fontsource-variable/rubik": "^6.0.0",
+    "@fontsource/dela-gothic-one": "^6.0.0"
+  }
+}

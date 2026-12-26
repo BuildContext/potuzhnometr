@@ -1,0 +1,8 @@
+# ключ Gemini API
+.env
+.env.*
+
+node_modules/
+dist/
+*.local
+.DS_Store
