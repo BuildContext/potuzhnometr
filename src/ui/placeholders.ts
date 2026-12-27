@@ -1,28 +1,16 @@
 // Заглушки: рисуются кодом в том же стиле, что и спрайты (плоские цвета, толстый контур).
 // Каждая пропадает сама, как только в assets/sprites появляется файл с её именем.
+import { MAP_BOX, MAP_REGIONS, MAP_REST } from '../data/map.ts';
+import { crowd } from './crowd.ts';
 import { FACES } from './faces.ts';
+import { NEW_ICONS } from './icons.ts';
+import { PLACES } from './places.ts';
 
 const INK = '#2e2014';
-const SKIN = '#fcd5a5';
 
 const wrap = (w: number, h: number, body: string, stroke = 9, ink = INK) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
   + `<g stroke="${ink}" stroke-width="${stroke}" stroke-linejoin="round" stroke-linecap="round" fill="none">${body}</g></svg>`;
-
-/* ---------- герой, для которого картинки ещё нет: болванка из тех же частей, холст 448×880 ---------- */
-
-const DUMMY: Record<string, string> = {
-  arm: `<path d="M470 584 C446 622 430 652 410 656 C396 650 392 632 390 612 L348 612 C346 676 376 708 416 700 C450 692 472 656 480 626 Z" fill="#9b8a66"/><circle cx="369" cy="590" r="32" fill="${SKIN}"/>`,
-  body: `<path d="M478 700 H606 L614 860 H562 L542 750 L522 860 H470 Z" fill="#6f6246"/><path d="M462 580 C500 560 590 540 634 508 C676 560 690 600 688 620 C680 660 650 690 620 704 L606 716 H476 Z" fill="#9b8a66"/>`,
-  head: `<path d="M352 300 C350 170 420 92 510 92 C600 92 668 170 664 300 C660 470 600 596 510 596 C420 596 356 470 352 300 Z" fill="${SKIN}"/>
-    <path d="M352 300 C340 170 410 90 510 90 C610 90 680 170 664 300 C640 230 600 200 510 200 C420 200 380 230 352 300 Z" fill="#5b4433"/><path d="M462 520 H550 M400 392 H452 M562 392 H614"/>`,
-  mouth: `<path d="M462 512 H550 C548 544 530 558 506 558 C482 558 464 544 462 512 Z" fill="#43100f"/>`,
-  lids: '',
-};
-DUMMY.idle = `${DUMMY.arm}${DUMMY.body}${DUMMY.head}`;
-
-const dummy = (part: string) =>
-  wrap(448, 880, `<g transform="translate(-288 -72)">${DUMMY[part]}</g>`, 6);
 
 /* ---------- фоны 1600×1000 ---------- */
 
@@ -130,6 +118,28 @@ const podium = () => wrap(900, 1500, `
   <path d="M70 38 H560" stroke="#e5a868" stroke-width="10"/>
 `, 11);
 
+/** Сторожка Міндіча вместо трибуны: те же размеры, прибор встаёт туда же. Стрела шлагбаума отдельно, она двигается. */
+const booth = () => wrap(900, 1500, `
+  <path d="M96 78 H804 L770 1510 H130 Z" fill="#6e7378"/>
+  <path d="M96 78 H176 L204 1510 H130 Z M804 78 H724 L696 1510 H770 Z" fill="#565b60"/>
+  <path d="M176 78 L204 1510 M724 78 L696 1510"/>
+  <path d="M250 100 V1500 M350 100 V1500 M450 100 V1500 M550 100 V1500 M650 100 V1500" stroke="#565b60" stroke-width="8"/>
+  <path d="M130 1290 H770 V1400 H130 Z" fill="#eda62b"/>
+  <path d="M150 1400 L220 1290 H300 L230 1400 Z M330 1400 L400 1290 H480 L410 1400 Z M510 1400 L580 1290 H660 L590 1400 Z" fill="#2b1c12" stroke="none"/>
+  <path d="M130 1290 H770 V1400 H130 Z"/>
+  <rect x="34" y="14" width="832" height="74" rx="14" fill="#8b9096"/>
+  <path d="M70 38 H560" stroke="#b9bdc2" stroke-width="10"/>
+`, 11);
+
+/** Стрела: лежит на стойке справа, поднимается за левый край. Противовес у стойки. */
+const boom = () => wrap(1100, 190, `
+  <path d="M40 66 H930 V124 H40 C20 124 20 66 40 66 Z" fill="#fff8ea"/>
+  <path d="M110 66 H190 L150 124 H70 Z M290 66 H370 L330 124 H250 Z M470 66 H550 L510 124 H430 Z M650 66 H730 L690 124 H610 Z M830 66 H910 L870 124 H790 Z" fill="#d4482d" stroke-width="6"/>
+  <path d="M40 66 H930 V124 H40 C20 124 20 66 40 66 Z"/>
+  <circle cx="56" cy="95" r="15" fill="#d4482d" stroke-width="7"/>
+  <path d="M900 40 H1070 V150 H900 Z" fill="#757242"/><circle cx="964" cy="95" r="26" fill="#eda62b"/><circle cx="964" cy="95" r="7" fill="#2b1c12" stroke="none"/>
+`, 11);
+
 /* ---------- иконки 64×64 ---------- */
 
 const icon = (body: string) => wrap(64, 64, body, 3.6);
@@ -169,15 +179,25 @@ const ICONS: Record<string, string> = {
   bonus_sale_zelensky: '<path d="M13 6 H51 V40 H13 Z" fill="#8d9247"/><circle cx="32" cy="19" r="7" fill="#f6dfa4"/><path d="M19 12 V24 M45 12 V24"/><path d="M5 25 L32 43 L59 25 V58 H5 Z" fill="#fff6e0"/><path d="M5 58 L25 39 M59 58 L39 39"/>',
 };
 
+/** Портрет карты: сама карта. */
+const mapFace = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -260 ${MAP_BOX[0] + 120} ${MAP_BOX[1] + 520}" width="560" height="600">`
+  + `<g fill="#eda62b" stroke="${INK}" stroke-width="16" stroke-linejoin="round">${[...MAP_REST, ...Object.values(MAP_REGIONS).map((r) => r.path)].map((d) => `<path d="${d}"/>`).join('')}</g></svg>`;
+
 function draw(name: string): string {
-  if (ICONS[name]) return icon(ICONS[name]);
+  const body = ICONS[name] ?? NEW_ICONS[name];
+  if (body) return icon(body);
   if (FACES[name]) return FACES[name];
-  const part = /_(idle|arm|body|head|mouth|lids)$/.exec(name);
-  if (part) return dummy(part[1]!);
+  const [, hero, part] = /^(.+)_(idle|arm|body|head|mouth|lids)$/.exec(name) ?? [];
+  const man = hero && part ? crowd(hero, part) : null;
+  if (man) return man;
+  if (PLACES[name]) return PLACES[name]();
+  if (name === 'map_face') return mapFace();
   if (name === 'bg_patron') return yard();
   if (name === 'bg_1') return studio();
   if (name === 'bg_2') return cabinet();
   if (name === 'podium') return podium();
+  if (name === 'podium_barrier') return booth();
+  if (name === 'boom') return boom();
   return icon('<rect x="8" y="8" width="48" height="48" rx="10" fill="#e4b05c"/><path d="M24 25 C24 16 40 16 40 26 C40 33 32 32 32 39 M32 47 V48" stroke-width="5"/>');
 }
 

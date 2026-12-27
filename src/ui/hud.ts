@@ -1,23 +1,26 @@
 // Верх экрана: счёт, портреты открытых героев и таймер, который не меняется.
-import { SCENES } from '../data/scenes.ts';
 import { SCENE_TEXTS, T, UNITS } from '../data/texts.ts';
-import { nezlamnistOpen } from '../game/actions.ts';
-import { autoIncome, hasSomethingToBuy, isLast, pendingBonuses, totalAuto, unit } from '../game/economy.ts';
+import { autoIncome, hasSomethingToBuy, isLast, pendingBonuses, pointsOpen, totalAuto, unit, type Points } from '../game/economy.ts';
 import type { GameState } from '../game/state.ts';
-import { art } from './art.ts';
+import { art, faceOf } from './art.ts';
 import { calm, h, replay, setText } from './dom.ts';
 import { full, power, short } from './format.ts';
 import { play } from './sound.ts';
+
+/** Больше этого баланс — просто «купа». */
+const HEAP = 1e15;
 
 export class Hud {
   readonly el: HTMLElement;
   readonly balance = h('b', { class: 'score__num' }, '0');
   private unitName = h('span', { class: 'score__unit' });
+  private score: HTMLElement;
+  /** Для какой длины и какого экрана уже решено, влезает ли единица. */
+  private fitted = '';
   private auto = h('span', { class: 'score__auto' });
-  private grit = h('span', { class: 'score__grit', hidden: true });
-  private gritNum = h('b');
+  private points: { id: Points; el: HTMLElement; num: HTMLElement }[];
   private faces = h('nav', { class: 'faces', 'aria-label': 'Герої' });
-  private buttons: { el: HTMLButtonElement; farm: HTMLElement }[] = [];
+  private buttons: { el: HTMLButtonElement; farm: HTMLElement; income: HTMLElement; pic: HTMLImageElement; face: string }[] = [];
   private flaps: HTMLElement[];
   private timer: HTMLElement;
   private nextFlip = performance.now() + 25_000;
@@ -31,13 +34,19 @@ export class Hud {
       class: 'timer', type: 'button', 'aria-label': `${T.timerTop}: ${T.timerNumber} ${T.timerWord}`,
       onclick: () => this.flip(),
     }, h('small', {}, T.timerTop), h('span', { class: 'timer__row' }, ...this.flaps, h('b', {}, T.timerWord)));
-    this.grit.append(h('img', { src: art('icon_nezlamnist'), alt: '' }), this.gritNum, h('span', { class: 'wide' }, T.nezlamnist));
-    this.el = h('header', { class: 'hud' },
-      h('div', { class: 'score' },
-        h('img', { class: 'score__icon', src: art('icon_potuzhnist'), alt: '' }),
-        h('div', { class: 'score__text' }, this.balance, this.unitName,
-          h('div', { class: 'score__more' }, this.auto, this.grit))),
-      this.faces, this.timer);
+    this.points = (['nezlamnist', 'hidnist'] as const).map((id) => {
+      const num = h('b');
+      const el = h('span', { class: `score__points score__points--${id}`, title: T[id], hidden: true },
+        h('img', { src: art(`icon_${id}`), alt: T[id] }), num, h('span', { class: 'wide' }, T[id]));
+      return { id, el, num };
+    });
+    this.score = h('div', { class: 'score' },
+      h('img', { class: 'score__icon', src: art('icon_potuzhnist'), alt: '' }),
+      h('div', { class: 'score__text' }, this.balance, this.unitName,
+        h('div', { class: 'score__more' }, this.auto, ...this.points.map(({ el }) => el))));
+    this.el = h('header', { class: 'hud' }, this.score, this.faces, this.timer);
+    // Свой шрифт приходит позже первого кадра, а он шире запасного.
+    document.fonts.addEventListener('loadingdone', () => { this.fitted = ''; });
   }
 
   /** Табло честно перебирает варианты и каждый раз приходит к тем же 2-3. */
@@ -64,8 +73,25 @@ export class Hud {
     const target = state.balance / unit(state.view);
     const gap = target - this.shownBalance;
     this.shownBalance = Math.abs(gap) < 1 ? target : this.shownBalance + gap * Math.min(1, dt * 14);
-    setText(this.balance, full(this.shownBalance));
+    // У первых героев новые деньги — число с двумя десятками нулей. Читать его незачем: хватит на всё.
+    const heap = this.shownBalance >= HEAP;
+    setText(this.balance, heap ? T.heap : full(this.shownBalance));
+    setText(this.unitName, heap ? UNITS[state.view]!.of : UNITS[state.view]!.name);
+    this.fit();
     if (performance.now() > this.nextFlip) this.flip();
+  }
+
+  /** «41,8 млрд терапотуг» на телефоне вытолкнул бы таймер под кнопку меню. Не помещается — единица прячется. */
+  private fit(): void {
+    const key = `${innerWidth} ${this.balance.textContent!.length} ${this.unitName.textContent} ${this.el.className}`;
+    if (key === this.fitted) return;
+    this.fitted = key;
+    // Цифры в этом шрифте разной ширины, поэтому меряем по самым широким: иначе «41 290» вылезет там, где влезло «41 251».
+    const now = this.balance.textContent!;
+    this.balance.textContent = now.replace(/\d/g, '0');
+    this.score.classList.remove('is-tight');
+    this.score.classList.toggle('is-tight', this.score.scrollWidth > this.score.clientWidth);
+    this.balance.textContent = now;
   }
 
   snap(state: GameState): void {
@@ -74,18 +100,26 @@ export class Hud {
 
   update(state: GameState): void {
     const { view } = state;
-    setText(this.unitName, UNITS[view]!.name);
     const auto = totalAuto(state);
     setText(this.auto, auto > 0 ? `+${power(auto)}/с` : '');
-    const open = nezlamnistOpen(state);
-    this.grit.hidden = !open;
-    if (open) setText(this.gritNum, short(Math.floor(state.nezlamnist)));
+    for (const { id, el, num } of this.points) {
+      el.hidden = !pointsOpen(state, id);
+      setText(num, short(Math.floor(state[id])));
+      el.classList.toggle('is-out', id === 'hidnist' && state.shame);
+    }
+    this.el.classList.toggle('has-both', this.points.every(({ el }) => !el.hidden));
 
     while (this.buttons.length < state.scenes.length) this.addFace(this.buttons.length);
     while (this.buttons.length > state.scenes.length) this.buttons.pop()!.el.remove();
-    this.buttons.forEach(({ el, farm }, i) => {
-      const income = autoIncome(state, i);
-      setText(farm, income > 0 ? `+${power(income * unit(i))}/с` : '—');
+    this.faces.style.setProperty('--n', String(this.buttons.length));
+    this.faces.classList.toggle('is-many', this.buttons.length > 5);
+    this.buttons.forEach((button, i) => {
+      const { el, farm, income } = button;
+      const face = faceOf(state, i);
+      if (face !== button.face) { button.face = face; button.pic.src = art(face); }
+      const auto = autoIncome(state, i);
+      setText(income, auto > 0 ? `+${power(auto * unit(i))}` : '—');
+      farm.classList.toggle('is-idle', auto === 0);
       el.classList.toggle('is-on', i === view);
       el.classList.toggle('has-buy', hasSomethingToBuy(state, i));
       el.classList.toggle('has-bonus', i !== view && isLast(state, i) && pendingBonuses(state, i) > 0);
@@ -93,14 +127,16 @@ export class Hud {
   }
 
   private addFace(index: number): void {
-    const farm = h('span', { class: 'face__farm' });
+    const income = h('span');
+    const farm = h('span', { class: 'face__farm' }, income, h('span', { class: 'wide' }, '/с'));
+    const pic = h('img', { alt: '', draggable: 'false' });
     const el = h('button', {
       class: 'face', type: 'button', 'aria-label': SCENE_TEXTS[index]!.hero, title: SCENE_TEXTS[index]!.hero,
       onclick: () => this.onFace(index),
     },
-    h('span', { class: 'face__pic' }, h('img', { src: art(`${SCENES[index]!.hero}_idle`), alt: '', draggable: 'false' })),
+    h('span', { class: 'face__pic' }, pic),
     farm, h('i', { class: 'face__dot' }), h('span', { class: 'face__tip' }, T.hintBack));
-    this.buttons.push({ el, farm });
+    this.buttons.push({ el, farm, income, pic, face: '' });
     this.faces.append(el);
   }
 

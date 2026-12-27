@@ -1,21 +1,49 @@
 // Центр экрана: фон, герой за трибуной, облачко с фразой и прибор.
 import { SCENES } from '../data/scenes.ts';
+import { CARDBOARD } from '../data/texts.ts';
 import { art } from './art.ts';
-import { calm, h, replay } from './dom.ts';
+import { calm, h, replay, unbroken } from './dom.ts';
 import { Gauge } from './gauge.ts';
-import { preload, Puppet } from './puppet.ts';
+import { MapView } from './map.ts';
+import { Crew, preload } from './puppet.ts';
+import { Spring } from './spring.ts';
+
+/** Где за спиной героя стоят картонки: % ширины слева, % высоты снизу, наклон. По очереди с двух сторон. */
+const SIGNS: [left: number, up: number, tilt: number][] = [
+  [24, 60, -7], [77, 56, 6], [17, 38, 5], [90, 76, -6], [33, 80, 4], [70, 34, -5], [15, 82, -4], [91, 40, 7], [66, 86, -3],
+];
+
+/** Где на роскоши вокруг Міндіча вспыхивают блики: % ширины и высоты картинки. */
+const GLINTS: [left: number, top: number][] = [[26.6, 19], [36.4, 21.4], [57.6, 30], [80.8, 27.5], [73.4, 48], [20.6, 47.5], [77.6, 58.5]];
+
+/** С какой длины слова в облачке мельче, знаков. */
+const LONG = 58;
 
 export class Stage {
   readonly gauge = new Gauge();
-  readonly hero = new Puppet();
+  readonly hero = new Crew();
   readonly hint = h('div', { class: 'hint', hidden: true });
   readonly buffs = h('div', { class: 'buffs' });
+  /** Столбик у правого края: временные бонусы, под ними стол. */
+  readonly side = h('div', { class: 'side' }, this.buffs);
+  /** Видна только на последней сцене. */
+  readonly map = new MapView();
   readonly el: HTMLElement;
   private play: HTMLElement;
   private banner = h('div', { class: 'banner', 'aria-hidden': 'true' });
   private bg = h('img', { class: 'stage__bg', alt: '', draggable: 'false' });
   private rays = h('div', { class: 'stage__rays' });
   private podium = h('img', { class: 'podium', alt: '', draggable: 'false' });
+  /** Стрела шлагбаума, градусы. Клик её приподнимает. */
+  private boom = h('img', { class: 'boom', src: art('boom'), alt: '', draggable: 'false', hidden: true });
+  private lift = new Spring(120, 9);
+  private wideOpen = false;
+  private signs = h('div', { class: 'signs', 'aria-hidden': 'true', hidden: true }, ...SIGNS.map(([left, up, tilt], i) =>
+    h('span', { class: 'sign', style: `--x: ${left}%; --up: ${up}%; --tilt: ${tilt}deg; --i: ${i}` }, h('b', {}, CARDBOARD[i % CARDBOARD.length]!))));
+  private candle = h('img', { class: 'candle', src: art('event_candle'), alt: '', draggable: 'false' });
+  /** Золото и деньги стоят не на фоне, а вокруг героя: так их видно на любом экране. */
+  private riches = h('div', { class: 'riches', 'aria-hidden': 'true', hidden: true }, h('img', { alt: '', draggable: 'false' }),
+    ...GLINTS.map(([left, top], i) => h('i', { style: `--x: ${left}%; --y: ${top}%; --i: ${i}` })));
   private words = h('span');
   private bubble = h('div', { class: 'bubble' }, this.words);
   private bubbleUntil = 0;
@@ -23,29 +51,70 @@ export class Stage {
   private heatShown = 0;
 
   constructor() {
+    const [ride, ...heroes] = this.hero.els;
     this.play = h('div', { class: 'play' },
-      this.hero.el, this.podium, h('div', { class: 'aura' }), this.gauge.el, this.banner, this.bubble, this.hint, this.buffs);
-    this.podium.src = art('podium');
-    this.el = h('section', { class: 'stage' }, this.bg, this.rays, this.play);
+      this.riches, ride!, this.signs, ...heroes, this.podium, this.boom, h('div', { class: 'dark' }), this.candle, h('div', { class: 'aura' }),
+      this.gauge.el, this.banner, this.bubble, this.hint, this.side);
+    this.el = h('section', { class: 'stage' }, this.bg, h('div', { class: 'stage__map' }, this.map.el), this.rays, this.play);
   }
 
-  setScene(index: number, look: string): void {
+  /** Рычаги и полоска событий: поверх героя. */
+  add(...parts: HTMLElement[]): void { this.play.append(...parts); }
+
+  /** Картонки стоят, пока действует закон. Поднимаются по одной. */
+  protest(on: boolean): void { this.signs.hidden = !on; }
+
+  dark(on: boolean): void { this.el.classList.toggle('is-dark', on); }
+
+  /** Хвилина мовчання: карикатуры на сцене нет, только свеча. */
+  silence(on: boolean): void {
+    this.el.classList.toggle('is-silent', on);
+    if (on) this.bubbleUntil = 0;
+  }
+
+  /** Клик приподнимает шлагбаум, крит подбрасывает. */
+  raise(power: number): void { this.lift.push(150 * power); }
+
+  /** «Шлагбаум навстіж»: стрела наверху, пока действует бонус. */
+  open(on: boolean): void { this.wideOpen = on; }
+
+  /** hero и look — кто у трибуны. У карты это не герой сцены, а гость. */
+  setScene(index: number, hero: string, look: string): void {
     const scene = SCENES[index]!;
     document.documentElement.dataset.scene = scene.id;
     this.bg.src = art(scene.background);
-    this.hero.dress(scene.hero, look);
+    this.podium.src = art(scene.podium ?? 'podium');
+    this.boom.hidden = !scene.podium;
+    this.riches.hidden = !scene.riches;
+    if (scene.riches) (this.riches.firstChild as HTMLImageElement).src = art('riches');
+    this.dress(hero, look);
     this.hero.enter();
     this.bubbleUntil = 0;
+    for (const other of scene.looks ?? []) preload(scene.hero, other);
     const next = SCENES[index + 1];
     if (next) preload(next.hero);
+    if (next?.riches) for (const name of [next.background, 'riches']) new Image().src = art(name);
+  }
+
+  /** Возвращает true, если герой переоделся. Двоим нужно больше места, это решают стили по data-look. */
+  dress(hero: string, look: string): boolean {
+    this.play.dataset.look = look;
+    return this.hero.dress(hero, look);
   }
 
   say(text: string, seconds = 2.6): void {
-    // «2-3 неділі» и «91-го року» не рвутся между строками.
-    this.words.replaceChildren(...text.split(/(\d+-[\dа-яіїєґ]+ [^\s.,!?]+)/).map((bit, i) => (i % 2 ? h('span', {}, bit) : bit)));
+    this.words.replaceChildren(...unbroken(text));
+    // Длинная реплика мельче, иначе облачко на телефоне дорастает до таймера.
+    this.bubble.classList.toggle('is-long', text.length > LONG);
     this.bubbleUntil = performance.now() + seconds * 1000;
+    this.bubble.dataset.who = this.hero.turn();
     this.bubble.classList.add('is-on');
     replay(this.bubble, 'is-pop');
+  }
+
+  /** Слова не гаснут, пока герой их договаривает. */
+  holdWords(): void {
+    if (this.bubbleUntil) this.bubbleUntil = Math.max(this.bubbleUntil, performance.now() + 500);
   }
 
   /** Надпись самого прибора: наклейка поперёк циферблата. */
@@ -71,6 +140,10 @@ export class Stage {
 
   frame(dt: number, time: number): void {
     this.hero.frame(dt, time);
+    if (!this.boom.hidden && !calm.matches) {
+      const angle = this.lift.step(dt, this.wideOpen ? 52 : 0);
+      this.boom.style.transform = `rotate(${Math.max(-1.5, Math.min(64, angle)).toFixed(2)}deg)`;
+    }
     if (performance.now() > this.bubbleUntil) this.bubble.classList.remove('is-on');
     this.heat = Math.max(0, this.heat - dt * 0.42);
     if (Math.abs(this.heat - this.heatShown) > 0.015) {

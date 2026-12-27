@@ -11,7 +11,7 @@ const files = import.meta.glob<string>('../../assets/music/*.m4a', {
 });
 
 /** Треки, которые повторяются в такт: длина круга, с. Остальные доигрывают до конца и начинаются снова. */
-const LOOPS: Record<string, number> = { arestovych: 88.276 };
+const LOOPS: Record<string, number> = { arestovych: 88.276, marathon: 61.44, tck: 78.947, partners: 83.093 };
 /** Запас по краям такого файла, с. */
 const SPARE = 0.1;
 
@@ -92,9 +92,15 @@ export function hush(): void {
   if (on && next) void unpack(next);
 }
 
-/** Герой заговорил, реплика длится столько секунд. 0 — его перебили, музыка возвращается сразу. */
-export function duck(seconds: number): void {
-  if (bus) dip(bus, DUCK, seconds);
+/** Герой заговорил, реплика длится столько секунд. 0 — его перебили, музыка возвращается сразу.
+ *  to — насколько она отходит: под частыми кусками на клики меньше, иначе она бы качалась. */
+export function duck(seconds: number, to = DUCK): void {
+  if (bus) dip(bus, to, seconds);
+}
+
+/** Хвилина мовчання: музыка почти смолкает на столько секунд. */
+export function still(seconds: number): void {
+  if (bus) dip(bus, 0.05, seconds);
 }
 
 /** Зовётся на каждое касание и клавишу: до первого из них браузер звук не разрешает. */

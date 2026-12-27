@@ -1,19 +1,22 @@
 // Список прокачки и цель «Відкрити …».
 import * as B from '../data/balance.ts';
-import { SCENES, type RowDef, type RowKind } from '../data/scenes.ts';
-import { SCENE_TEXTS, T } from '../data/texts.ts';
+import { isFolder, portrait, SCENES, type RowDef, type RowKind } from '../data/scenes.ts';
+import { REGION_TEXTS, SCENE_TEXTS, T } from '../data/texts.ts';
 import {
-  autoIncome, canBuy, critChance, force, isLast, maxLevel, price, unit,
+  autoIncome, canBuy, canReachGoal, critChance, force, goalCost, isLast, isMap, legacyLevels, maxLevel, price, sourceOf, unit,
+  type Points,
 } from '../game/economy.ts';
 import { level, sceneAt, type GameState } from '../game/state.ts';
 import { art } from './art.ts';
 import { h, replay, setText } from './dom.ts';
 import { comma, percent, power, short, withUnit } from './format.ts';
+import { MapView } from './map.ts';
 
 interface Handlers {
   buy(row: RowDef, el: HTMLElement): void;
-  open(): void;
-  goToLast(): void;
+  /** Открыть следующего героя или вернуть область. */
+  goal(): void;
+  goTo(index: number): void;
 }
 
 interface RowView {
@@ -29,19 +32,34 @@ interface RowView {
 
 /** Что изменится после покупки: полно для широкого экрана и коротко для телефона.
  *  Числа считает та же формула, что и игра. */
+/** «/с» не отрывается от числа: после косой черты невидимая склейка. */
+const PER_SEC = '/\u2060с';
+
 function effect(state: GameState, index: number, row: RowDef): [wide: string, narrow: string] {
   const scene = sceneAt(state, index);
   const lvl = level(scene, row.kind);
-  if (row.kind === 'dash') {
-    const look = SCENE_TEXTS[index]!.rows.dash?.levels?.[lvl];
-    return [`${look ? `${look}: ` : ''}клік ×${B.DASH_MULT}`, `Клік ×${B.DASH_MULT}`];
+  if (isFolder(row.kind)) {
+    const { mult, eats } = B.FOLDERS[row.kind];
+    const name = SCENE_TEXTS[index]!.rows[row.kind]?.levels?.[lvl];
+    return [`${name ? `${name}: клік` : 'Клік'} ×${comma(mult)}, ${T.hidnist} −${comma(eats)}${PER_SEC}`, `Клік ×${comma(mult)} −гідн.`];
   }
-  if (row.kind === 'offline') {
-    const share = percent(B.OFFLINE_SHARE[lvl + 1]!);
-    return [`${share} фарму, поки гра закрита`, `${share} без тебе`];
-  }
-  if (row.kind === 'point') {
-    return [`Незламність +${comma(B.POINT_NEZLAMNIST_PER_SEC)}/с`, 'Незламність'];
+  // Аппетит виден, пока его не убрали: «гідність −0,1/с».
+  const eats = row.eats && level(scene, 'support') === 0
+    ? `, ${T.hidnist} −${comma(row.eats * (level(scene, 'bodycam') > 0 ? B.BODYCAM_LEAVES : 1))}${PER_SEC}` : '';
+  switch (row.kind) {
+    case 'dash': {
+      const look = SCENE_TEXTS[index]!.rows.dash?.levels?.[lvl];
+      return [`${look ? `${look}: ` : ''}клік ×${B.DASH_MULT}${eats}`, `Клік ×${B.DASH_MULT}${eats && ' −гідн.'}`];
+    }
+    case 'offline': {
+      const share = percent(B.OFFLINE_SHARE[lvl + 1]!);
+      return [`${share} фарму, поки гра закрита`, `${share} без тебе`];
+    }
+    case 'point': return [`Незламність +${comma(B.POINT_NEZLAMNIST_PER_SEC)}${PER_SEC}`, `+${comma(B.POINT_NEZLAMNIST_PER_SEC)}${PER_SEC}`];
+    case 'volunteer': return [`Гідність +${comma(B.VOLUNTEER_HIDNIST_PER_SEC)}${PER_SEC}`, 'Гідність'];
+    case 'bodycam': return ['Буси їдять удвічі менше гідності', 'Їсть удвічі менше'];
+    case 'support': return ['Буси більше не їдять гідність', 'Більше не їсть'];
+    case 'concern': return [`${B.CONCERN_WAIT} с не клікаєш: наступний клік ×${B.CONCERN_MULT}`, `${B.CONCERN_WAIT} с тиші: ×${B.CONCERN_MULT}`];
   }
   const after: GameState = {
     ...state,
@@ -51,12 +69,16 @@ function effect(state: GameState, index: number, row: RowDef): [wide: string, na
     const [now, then] = [percent(critChance(state, index)), percent(critChance(after, index))];
     return [`Шанс кліку ×${B.CRIT_MULT}: ${now} → ${then}`, `×${B.CRIT_MULT}: ${then}`];
   }
-  const [value, word, tail] = row.kind === 'click' ? [force, 'Клік', ''] as const : [autoIncome, 'Сам', '/с'] as const;
+  const [value, word, tail] = row.kind === 'click' ? [force, 'Клік', ''] as const : [autoIncome, 'Сам', PER_SEC] as const;
   const [now, then] = [value(state, index) * unit(index), value(after, index) * unit(index)];
   // Прибавку меньше округления видно только с десятыми: 14,1к → 14,6к.
   const digits = power(now) === power(then) ? 1 : 0;
-  return [`${word} ${power(now, digits)} → ${power(then, digits)}${tail}`, `${word} +${power(then - now)}${tail}`];
+  // На телефоне переносится где угодно, иначе длинное «квнтлн» вытолкнет цену за край карточки.
+  return [`${word} ${power(now, digits)} → ${power(then, digits)}${tail}${eats}`, `${word} +${power(then - now).replace('\u00a0', ' ')}`];
 }
+
+/** Сколько очков уже есть из нужных. Нажатие ведёт к герою, который их приносит. */
+interface NeedView { id: Points; el: HTMLButtonElement; num: HTMLElement; who: HTMLImageElement }
 
 export class Shop {
   readonly el: HTMLElement;
@@ -65,10 +87,15 @@ export class Shop {
   private note = h('span', { class: 'shop__note' });
   private goalPic = h('img', { alt: '', draggable: 'false' });
   private goalName = h('b', { class: 'goal__name' });
-  private goalSum = h('span', { class: 'goal__sum' });
+  /** «Слів досить»: деньги есть, не хватает очков. На телефоне не помещается. */
+  private goalJoke = h('span', { class: 'wide', hidden: true }, `${T.enough} `);
+  private goalText = h('span');
+  private goalSum = h('span', { class: 'goal__sum' }, this.goalJoke, this.goalText);
   private goalBar = h('i');
   private goalNote = h('small', { class: 'goal__note wide' });
   private goal: HTMLButtonElement;
+  private goalMap = new MapView();
+  private needs: NeedView[];
   private empty = h('p', { class: 'shop__empty' }, T.shopEmpty);
   private rows: RowView[] = [];
   private index = -1;
@@ -79,13 +106,24 @@ export class Shop {
     this.goal = h('button', { class: 'goal', type: 'button', onclick: () => this.onGoal() },
       h('span', { class: 'goal__pic' }, this.goalPic),
       h('span', { class: 'goal__text' }, this.goalName, h('span', { class: 'goal__bar' }, this.goalBar), this.goalSum, this.goalNote));
+    this.needs = (['nezlamnist', 'hidnist'] as const).map((id) => {
+      const num = h('b');
+      const from = sourceOf(id);
+      const who = h('img', { class: 'need__who', src: art(portrait(SCENES[from]!)), alt: '' });
+      const el = h('button', {
+        class: 'need', type: 'button', hidden: true, title: `${SCENE_TEXTS[from]!.hero} ${T.gives} ${T[id]}`,
+        onclick: () => this.handlers.goTo(from),
+      }, h('img', { src: art(`icon_${id}`), alt: '' }), h('span', { class: 'need__name' }, T[id]), num, who);
+      return { id, el, num, who };
+    });
     this.el = h('div', { class: 'shop' },
-      h('header', { class: 'shop__head' }, this.title, this.note), this.list, this.goal);
+      h('header', { class: 'shop__head' }, this.title, this.note), this.list,
+      h('div', { class: 'goalbox' }, this.goal, h('div', { class: 'needs' }, ...this.needs.map(({ el }) => el))));
   }
 
   private onGoal(): void {
-    if (this.goal.classList.contains('is-done')) this.handlers.goToLast();
-    else if (this.goal.classList.contains('is-ready')) this.handlers.open();
+    if (this.goal.classList.contains('is-done')) this.handlers.goTo(Infinity);
+    else if (this.goal.matches('.is-ready, .is-free')) this.handlers.goal();
     else replay(this.goal, 'is-no');
   }
 
@@ -93,7 +131,7 @@ export class Shop {
     this.index = index;
     const texts = SCENE_TEXTS[index]!;
     setText(this.title, texts.hero);
-    setText(this.goalNote, T.goalTakes(texts.hero));
+    setText(this.goalNote, isMap(index) ? T.regionTakes : T.goalTakes(texts.hero));
     this.rows = SCENES[index]!.rows.map((row) => {
       const name = h('b', { class: 'row__name' }, texts.rows[row.kind]?.name ?? row.kind);
       const effectEl = h('span', { class: 'row__effect wide' });
@@ -114,8 +152,8 @@ export class Shop {
     });
     this.list.replaceChildren(this.empty, ...this.rows.map((r) => r.el));
     const next = SCENES[index + 1];
-    this.goalPic.src = next ? art(`${next.hero}_idle`) : art('goal_soon');
-    this.goal.classList.toggle('is-blank', !next);
+    if (next) this.goalPic.src = art(portrait(next));
+    this.goal.querySelector('.goal__pic')!.replaceChildren(next ? this.goalPic : this.goalMap.el);
     this.list.scrollTop = 0;
   }
 
@@ -141,8 +179,11 @@ export class Shop {
       el.classList.toggle('is-max', maxed);
       el.classList.toggle('is-sale', !maxed && scene.sale > 0);
       const [wide, narrow] = maxed ? [T.max, T.max] : effect(state, index, row);
-      setText(view.effect, wide);
-      setText(view.brief, narrow);
+      const own = state.cases.items.filter(({ kind }) => kind === row.kind);
+      const seized = own.filter(({ status }) => status === 'seized').length;
+      el.classList.toggle('is-seized', seized > 0);
+      setText(view.effect, seized && maxed ? T.seized(seized, own.length) : wide);
+      setText(view.brief, seized && maxed ? T.seized(seized, own.length) : narrow);
       setText(view.price, maxed ? '✓' : short(cost));
       setText(view.level, lvl ? String(lvl) : '');
       const share = maxed || can ? 0 : state.balance / (cost * unit(index));
@@ -154,29 +195,51 @@ export class Shop {
   }
 
   private updateGoal(state: GameState, index: number): void {
-    const { next } = SCENES[index]!;
-    const target = SCENE_TEXTS[index + 1]!;
     const done = !isLast(state, index);
-    const cost = next.price * unit(index);
-    const enough = state.balance >= cost;
-    const ready = !done && next.ready && enough;
-    const soon = !done && !next.ready && enough;
+    const cost = done ? null : goalCost(state);
+    const ready = !done && canReachGoal(state);
+    const total = cost ? cost.price * unit(index) : 0;
+    const enough = state.balance >= total;
     this.goal.classList.toggle('is-done', done);
     this.goal.classList.toggle('is-ready', ready);
-    this.goal.classList.toggle('is-soon', soon);
-    this.goalBar.style.transform = `scaleX(${done ? 1 : Math.min(1, state.balance / cost).toFixed(4)})`;
+    this.goal.classList.toggle('is-free', !done && !cost);
+    this.goalBar.style.transform = `scaleX(${cost ? Math.min(1, state.balance / total).toFixed(4) : 1})`;
+
+    const lacks: string[] = [];
+    for (const { id, el, num, who } of this.needs) {
+      const need = cost?.[id] ?? 0;
+      el.hidden = !need;
+      if (!need) continue;
+      const met = state[id] >= need;
+      if (!met) lacks.push(T.lacksOf[id]);
+      const source = sourceOf(id);
+      setText(num, met ? short(need) : `${short(Math.floor(state[id]))} / ${short(need)}`);
+      who.hidden = met || source === index;
+      el.classList.toggle('is-met', met);
+      el.classList.toggle('is-short', !met && enough);
+      el.disabled = source === index;
+    }
+
+    this.goalJoke.hidden = !lacks.length || !enough;
     if (done) {
-      setText(this.goalName, target.hero);
-      setText(this.goalSum, `${T.goalDone} →`);
       const last = state.scenes.length - 1;
+      setText(this.goalName, SCENE_TEXTS[index + 1]!.hero);
+      setText(this.goalText, `${T.goalDone} →`);
       setText(this.note, `${T.legacyHint} ${SCENE_TEXTS[last]!.whose}`);
       return;
     }
-    setText(this.goalName, `${T.open} ${target.whom}`);
-    setText(this.goalSum, ready ? T.goalReady : soon ? T.goalSoon
-      : `${short(state.balance / unit(index))} / ${withUnit(next.price, index)}`);
-    let levels = 0;
-    state.scenes.forEach((s, i) => { if (i !== index) for (const v of Object.values(s.levels)) levels += v; });
+    const map = isMap(index);
+    if (map) this.goalMap.update(state.regions);
+    if (!cost) {
+      setText(this.goalName, T.mapDone);
+      setText(this.goalText, T.mapDoneSum);
+    } else {
+      setText(this.goalName, map ? `${T.regionOpen} ${REGION_TEXTS[B.REGIONS[state.regions]!.id].what}` : `${T.open} ${SCENE_TEXTS[index + 1]!.whom}`);
+      setText(this.goalText, ready ? (map ? T.regionReady : isMap(index + 1) ? T.goalReadyMap : SCENES[index + 1]!.silent ? T.goalReadySilent : T.goalReady)
+        : enough ? T.lacks(lacks.join(` ${T.and} `))
+          : `${short(state.balance / unit(index))} / ${withUnit(cost.price, index)}`);
+    }
+    const levels = legacyLevels(state, index);
     setText(this.note, levels ? `${T.legacy}: +${levels}% до кліку` : T.shop);
   }
 

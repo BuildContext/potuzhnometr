@@ -26,13 +26,36 @@ export function setText(el: Element, text: string): void {
   if (el.textContent !== text) el.textContent = text;
 }
 
+/** Слова героя: «2-3 неділі», «91-го року» и «Руки-ноги» не рвутся между строками. Длинному слову с дефисом рваться можно,
+ *  иначе на узком экране оно не влезет. */
+export const unbroken = (text: string): (Node | string)[] => text
+  .split(/(\S*\d+-[\dа-яіїєґ]+ [^\s.,!?]+|\S+-\S+)/)
+  .map((bit, i) => (i % 2 && bit.length < 13 ? h('span', {}, bit) : bit))
+  .filter(Boolean);
+
 /** Игра уже на экране, можно занимать сеть музыкой и голосами. */
 export const shown = new Promise<void>((done) => {
   const soon = () => setTimeout(done, 300);
   if (document.readyState === 'complete') soon(); else addEventListener('load', soon, { once: true });
 });
 
-export const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const CALM_KEY = 'potuzhnometr.calm';
+const system = matchMedia('(prefers-reduced-motion: reduce)');
+/** Что выбрал игрок в меню. null — ничего, тогда как в системе. */
+let chosen: boolean | null = null;
+try { const saved = localStorage.getItem(CALM_KEY); chosen = saved === null ? null : saved === '1'; } catch { /* хранилище закрыто */ }
+
+/** Без тряски и вспышек. Стили узнают об этом по data-calm на <html>. */
+export const calm = { get matches(): boolean { return chosen ?? system.matches; } };
+const markCalm = () => { document.documentElement.toggleAttribute('data-calm', calm.matches); };
+system.addEventListener('change', markCalm);
+markCalm();
+
+export function setCalm(value: boolean): void {
+  chosen = value;
+  try { localStorage.setItem(CALM_KEY, value ? '1' : '0'); } catch { /* хранилище закрыто */ }
+  markCalm();
+}
 
 /** Перезапускает CSS-анимацию по имени класса. */
 export function replay(el: Element, name: string): void {

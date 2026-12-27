@@ -1,8 +1,8 @@
 // Переход: завеса закрывается, показывает, что игрок получил, и открывает нового героя.
 import { SCENE_TEXTS, T, UNITS } from '../data/texts.ts';
 import type { openingSummary } from '../game/actions.ts';
-import { SCENES } from '../data/scenes.ts';
-import { unit } from '../game/economy.ts';
+import { portrait, SCENES } from '../data/scenes.ts';
+import { isMap, unit } from '../game/economy.ts';
 import { art } from './art.ts';
 import { calm, h } from './dom.ts';
 import { plural, power, short } from './format.ts';
@@ -40,8 +40,9 @@ export class Curtain {
       h('li', {}, h('b', {}, big), h('span', {}, small));
     this.button = h('button', { class: 'curtain__go', type: 'button' }, T.curtainButton);
     this.card.replaceChildren(
-      h('p', { class: 'curtain__top' }, T.curtainTop),
+      h('p', { class: 'curtain__top' }, isMap(next) ? T.curtainTopMap : SCENES[next]!.silent ? T.curtainTopSilent : T.curtainTop),
       h('h2', {}, newText.hero),
+      SCENES[next]!.silent ? h('p', { class: 'curtain__note' }, T.curtainSilent) : '',
       h('ul', {},
         line(`+1 ${UNITS[next]!.name}`, [
           `${T.curtainClick} 1000 ${UNITS[from]!.of}`,
@@ -53,7 +54,7 @@ export class Curtain {
         summary.legacy > 0 ? line(`+${Math.round(summary.legacy * 100)}%`, T.curtainLegacy) : ''),
       this.button);
     // Портрет нового героя за завесой виден только тенью.
-    this.card.style.setProperty('--shadow', `url("${art(`${SCENES[next]!.hero}_idle`)}")`);
+    this.card.style.setProperty('--shadow', `url("${art(portrait(SCENES[next]!))}")`);
 
     const quick = calm.matches;
     this.el.hidden = false;

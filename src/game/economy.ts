@@ -1,7 +1,9 @@
 // Формулы из раздела 6 плана. Только чтение состояния, никаких изменений.
 import * as B from '../data/balance.ts';
-import type { RowDef } from '../data/scenes.ts';
+import { isFolder, SCENES, type Cost, type RowDef } from '../data/scenes.ts';
 import { lastScene, level, sceneAt, sceneDef, type GameState } from './state.ts';
+
+export type Points = 'nezlamnist' | 'hidnist';
 
 /** Сколько потуг в единице сцены. */
 export const unit = (index: number) => B.UNIT_STEP ** index;
@@ -19,14 +21,40 @@ export function legacyLevels(state: GameState, index: number): number {
   return sum;
 }
 
+/** Карта — последняя сцена: у неё нет следующей, вместо этого области. */
+export const isMap = (index: number) => sceneDef(index).next === null;
+
+/** Сцена с папками и сцена с траншами: на них действуют плёнки и рычаги. */
+export const FOLDER_SCENE = SCENES.findIndex(({ rows }) => rows.some((row) => isFolder(row.kind)));
+const PARTNERS = SCENES.findIndex(({ id }) => id === 'partners');
+
+/** Папки, которые ещё при деле. За арестованные уже не платят. */
+export const heldCases = (state: GameState) => state.cases.items.filter((item) => item.status !== 'seized');
+
+/** Временные усиления на всех сценах: события, «Хімпром», Конституція на паузі. */
+export function boost({ timers }: GameState): number {
+  return (timers.victory > 0 ? B.NEWS.mult : 1)
+    * (timers.shashlyk > 0 ? B.SHASHLYK.mult : 1)
+    * (timers.himprom > 0 ? B.HIMPROM.mult : 1)
+    * (timers.pause > 0 ? B.PAUSE.mult : 1);
+}
+
+/** Незламність смягчает потери: доля, которая остаётся от удара. */
+export const soften = (state: GameState) =>
+  1 / (1 + B.SOFTEN_PER_POINT * state.scenes.reduce((sum, scene) => sum + level(scene, 'point'), 0));
+
 /** Сила сцены: сколько единиц сцены даёт один обычный клик. */
 export function force(state: GameState, index: number): number {
   const scene = sceneAt(state, index);
   return (1 + level(scene, 'click'))
     * B.DASH_MULT ** level(scene, 'dash')
     * B.SHIFT_MULT ** scene.shifts
-    * (1 + B.BONUS_MORE * scene.more)
-    * (1 + B.LEGACY_PER_LEVEL * legacyLevels(state, index));
+    * (1 + B.BONUS_MORE * scene.more + bonusSize(B.BONUS_RECORD, index) * scene.record)
+    * (1 + B.LEGACY_PER_LEVEL * legacyLevels(state, index))
+    * (isMap(index) ? B.REGION_MULT ** state.regions : 1)
+    * (index === FOLDER_SCENE ? heldCases(state).reduce((mult, { kind }) => mult * B.FOLDERS[kind].mult, 1) : 1)
+    * boost(state)
+    * (state.shame && sceneDef(index).needsHidnist ? B.SHAME_SHARE : 1);
 }
 
 /** Сила клика рукой, с учётом бонуса «клики ×3 на время». */
@@ -40,8 +68,11 @@ export const critChance = (state: GameState, index: number) =>
 export function autoRate(state: GameState, index: number): number {
   const scene = sceneAt(state, index);
   const lvl = level(scene, 'auto');
-  if (lvl === 0) return 0;
-  return (B.AUTO_RATE_BASE + B.AUTO_RATE_PER_LEVEL * lvl) * (1 + bonusSize(B.BONUS_QUOTE, index) * scene.quote);
+  // Партнёры на закон отвечают просто: транши стоят.
+  if (lvl === 0 || (state.levers.law > 0 && index === PARTNERS)) return 0;
+  return (B.AUTO_RATE_BASE + B.AUTO_RATE_PER_LEVEL * lvl)
+    * (1 + bonusSize(B.BONUS_QUOTE, index) * scene.quote)
+    * (state.timers.blackout > 0 ? 1 - B.BLACKOUT.loss * soften(state) : 1);
 }
 
 /** Автофарм сцены, единиц сцены в секунду. */
@@ -55,6 +86,42 @@ export function totalAuto(state: GameState): number {
   return sum;
 }
 
+/** Сколько гідності в секунду съедает одна строка этой сцены. Папки считаются отдельно. */
+export function appetite(state: GameState, index: number, row: RowDef): number {
+  const scene = sceneAt(state, index);
+  if (!row.eats || isFolder(row.kind) || level(scene, 'support') > 0) return 0;
+  return row.eats * level(scene, row.kind) * (level(scene, 'bodycam') > 0 ? B.BODYCAM_LEAVES : 1);
+}
+
+const volunteers = (state: GameState) =>
+  state.scenes.reduce((sum, scene) => sum + level(scene, 'volunteer') * B.VOLUNTEER_HIDNIST_PER_SEC, 0);
+
+/** Сколько гідності в секунду уносят папки: «монтаж» ест вдвое, но все вместе не больше предохранителя. */
+export const foldersEat = (state: GameState) => Math.min(
+  B.FOLDERS_CAP * volunteers(state),
+  heldCases(state).reduce((sum, { kind, status }) => sum + B.FOLDERS[kind].eats * (status === 'montage' ? B.MONTAGE_EATS : 1), 0));
+
+/** Гідність в секунду: волонтеры приносят, каналы, бусы, папки и картонки едят. Может быть меньше нуля.
+ *  Пока Конституція на паузі, она стоит на месте. */
+export function hidnistRate(state: GameState): number {
+  if (state.timers.pause > 0) return 0;
+  let sum = volunteers(state) - foldersEat(state) - (state.levers.law > 0 ? B.LAW.eats : 0);
+  state.scenes.forEach((_, i) => {
+    for (const row of sceneDef(i).rows) sum -= appetite(state, i, row);
+  });
+  return sum;
+}
+
+export const nezlamnistRate = (state: GameState) =>
+  state.scenes.reduce((sum, scene) => sum + level(scene, 'point') * B.POINT_NEZLAMNIST_PER_SEC, 0);
+
+/** Какая сцена приносит эти очки. */
+export const sourceOf = (points: Points) =>
+  SCENES.findIndex(({ rows }) => rows.some((row) => row.kind === (points === 'hidnist' ? 'volunteer' : 'point')));
+
+/** Очки появляются на экране вместе с ней. */
+export const pointsOpen = (state: GameState, points: Points) => state.scenes.length > sourceOf(points);
+
 export const maxLevel = (row: RowDef) =>
   'list' in row.price ? row.price.list.length : row.price.max ?? Infinity;
 
@@ -67,7 +134,7 @@ export function price(state: GameState, index: number, row: RowDef): number {
     ? row.price.list[lvl]!
     : row.price.base * row.price.growth ** lvl;
   const off = scene.sale > 0 ? 1 - B.BONUS_SALE_OFF : 1;
-  return Math.ceil(base * B.SCENE_PRICE_MULT[index]! * off);
+  return Math.ceil(base * B.SCENE_PRICE_MULT[sceneDef(index).id] * off);
 }
 
 export const canBuy = (state: GameState, index: number, row: RowDef) =>
@@ -80,11 +147,30 @@ export const hasSomethingToBuy = (state: GameState, index: number) =>
 
 export const isLast = (state: GameState, index: number) => index === lastScene(state);
 
-export const canOpenNext = (state: GameState) => {
-  const i = lastScene(state);
-  const { next } = sceneDef(i);
-  return next.ready && state.balance >= next.price * unit(i);
-};
+/** Ближайшая цель: следующая сцена, а на карте следующая область. null — карта пройдена. */
+export const goalCost = (state: GameState): Cost | null =>
+  sceneDef(lastScene(state)).next ?? B.REGIONS[state.regions] ?? null;
+
+/** Хватает ли на цель всех очков. */
+export function canReachGoal(state: GameState): boolean {
+  const cost = goalCost(state);
+  return !!cost
+    && state.balance >= cost.price * unit(lastScene(state))
+    && state.nezlamnist >= (cost.nezlamnist ?? 0)
+    && state.hidnist >= (cost.hidnist ?? 0);
+}
+
+export const canOpenNext = (state: GameState) => !isMap(lastScene(state)) && canReachGoal(state);
+export const canTakeRegion = (state: GameState) => isMap(lastScene(state)) && canReachGoal(state);
+
+/** Сколько этих очков попросит ближайшая цель, которой они вообще нужны. 0 — больше никакая. */
+export function nextNeed(state: GameState, kind: Points): number {
+  for (let i = lastScene(state); i < SCENES.length; i++) {
+    const need = SCENES[i]!.next?.[kind];
+    if (need) return need;
+  }
+  return B.REGIONS[state.regions]?.[kind] ?? 0;
+}
 
 /** Верхняя отметка шкалы номер n: 100, 250, 1000, 2500… */
 export const scaleTop = (n: number) =>
