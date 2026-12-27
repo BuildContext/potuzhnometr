@@ -15,6 +15,9 @@ const NOTE_MS = 4200;
 /** Сколько ещё висит, когда попап над ним закрыли. */
 const COVERED_MS = 2200;
 
+/** Клавиши ответов. Цифры заняты списком прокачки. */
+const KEYS = ['Q', 'E'];
+
 interface Choice { tag?: string; text: string; note?: string }
 
 export class Toast {
@@ -29,6 +32,9 @@ export class Toast {
   private onAnswer: (yes: boolean, el: HTMLElement) => void;
 
   constructor(onAnswer: (yes: boolean, el: HTMLElement) => void) { this.onAnswer = onAnswer; }
+
+  /** Где кончается полоска, точек от верха сцены. 0 — её нет. */
+  get bottom(): number { return this.el.hidden ? 0 : this.el.offsetTop + this.el.offsetHeight; }
 
   /** Событие началось. */
   show(state: GameState): void {
@@ -67,7 +73,7 @@ export class Toast {
     this.readyAt = performance.now() + LOCK_MS;
     this.choices = choices.map(({ tag, text: words, note }, i) => {
       const el = h('button', { class: 'toast__go', type: 'button', onclick: () => this.press(i + 1) },
-        tag ? h('i', {}, tag) : '', h('b', {}, words), note ? h('small', {}, note) : '');
+        tag ? h('i', {}, tag) : '', h('b', {}, words), note ? h('small', {}, note) : '', h('kbd', { 'aria-hidden': 'true' }, KEYS[i]!));
       return el;
     });
     this.el.replaceChildren(
@@ -80,7 +86,7 @@ export class Toast {
     replay(this.el, 'is-in');
   }
 
-  /** Кнопка или клавиша: 1 — первая. */
+  /** Кнопка или клавиша Q, E: 1 — первая. */
   press(n: number): void {
     const el = this.choices[n - 1];
     if (el && this.showing && performance.now() > this.readyAt) this.onAnswer(n === 1, el);

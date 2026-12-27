@@ -111,6 +111,11 @@ img { display: block; -webkit-user-drag: none; }
 .prop img { width: 100%; height: auto; }
 .prop.is-flipped > img { transform: scaleX(-1); }
 .prop.is-waiting { visibility: hidden; }
+/* Своя картинка ещё едет: чужая на её месте не стоит. Герой уходит целиком, вместе с открытым ртом. */
+.hero.is-away { display: none; }
+:is(.stage__bg, .podium).is-away { visibility: hidden; }
+/* Пока нет героя, говорить некому, а пока нет фона, вещам не на чем стоять. */
+.hero.is-away ~ .bubble, .stage__bg.is-away ~ .play > :is(.decor, .arrow) { visibility: hidden; }
 .prop.is-new { animation: prop-in .55s cubic-bezier(.3, 1.6, .5, 1); }
 @keyframes prop-in { from { transform: scale(.2) rotate(-8deg); opacity: 0; } 55% { opacity: 1; } }
 .no-wide { display: none; }
@@ -300,6 +305,7 @@ img { display: block; -webkit-user-drag: none; }
 .buff--sale { background: var(--mustard); }
 .buff--still { background: #a9dcf5; animation: pulse .5s ease-in-out infinite alternate; }
 .buff--shame { background: var(--ink); color: #ff9d86; }
+.buff--shame img { display: none; filter: grayscale(1) brightness(1.5); }
 /* Стол: что ждёт ответа. Крайний снизу — диктофон. */
 .tray { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 9px; }
 .levers { position: absolute; right: 16px; top: 4px; display: flex; gap: 9px; }
@@ -332,15 +338,17 @@ img { display: block; -webkit-user-drag: none; }
 .toast__head b { display: block; font: 16px/1.12 var(--display); }
 .toast__head span { display: block; margin-top: 3px; font-size: 14px; font-weight: 600; line-height: 1.18; color: #5c4632; }
 .toast__choices { display: grid; grid: auto / auto-flow 1fr; gap: 8px; padding: 0 9px 13px; }
-.toast__go { display: grid; align-content: start; gap: 3px; padding: 6px 8px 7px; border: var(--line); border-radius: 11px; background: #fff8ea; box-shadow: 0 3px 0 var(--ink); text-align: center; line-height: 1.12; }
-/* Одни слова, без подписей: посередине кнопки. */
-.toast__go:not(:has(i)) { align-content: center; }
+.toast__go { position: relative; display: grid; align-content: start; gap: 3px; padding: 6px 8px 7px; border: var(--line); border-radius: 11px; background: #fff8ea; box-shadow: 0 3px 0 var(--ink); text-align: center; line-height: 1.12; }
+/* Одни слова, без подписей: посередине кнопки, клавиша рядом с ними. */
+.toast__go:not(:has(i)) { display: flex; align-items: center; justify-content: center; gap: 7px; }
 .toast__go:hover { background: #fff; }
 .toast__go:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
 .toast__go i { justify-self: center; margin-bottom: 1px; padding: 1px 8px; border-radius: 7px; background: var(--olive); color: #fff8ea; font-size: 12px; font-style: normal; font-weight: 700; }
 .toast[data-event='news'] .toast__go:first-child i { background: var(--brick); }
 .toast__go b { font-size: 14px; font-weight: 700; text-wrap: balance; }
 .toast__go small { font-size: 12.5px; font-weight: 600; color: #5c4632; text-wrap: balance; }
+.toast__go kbd { position: absolute; right: 5px; top: 5px; min-width: 19px; border: 2px solid rgb(43 28 18 / .35); border-radius: 6px; font: 700 12px/15px 'Rubik Variable', sans-serif; text-align: center; color: #5c4632; }
+.toast__go:not(:has(i)) kbd { position: static; flex: none; }
 .toast__fuse { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--brick); transform-origin: 0 0; }
 /* Рычаги Зеленского стоят там же, где полоска: на её время они уходят. */
 .play:has(.toast:not([hidden])) .levers { opacity: 0; pointer-events: none; }
@@ -351,6 +359,7 @@ img { display: block; -webkit-user-drag: none; }
   .buff { font-size: 13px; white-space: nowrap; }
   /* Насколько темнее, уже сказала полоска: здесь хватит времени. */
   .buff .wide, .buff--blackout .buff__value { display: none; }
+  .buff--shame img { display: inline-block; }
 }
 /* Хвилина мовчання: без шуток, без кнопок, без спешки. */
 .toast[data-event='silence'] { background: #211c2b; color: #f3ead8; }
@@ -361,17 +370,14 @@ img { display: block; -webkit-user-drag: none; }
 @keyframes pulse { to { transform: scale(1.06); } }
 
 /* Подарок с крыльями: летит через всю сцену, поймать надо пальцем. */
-.flyer { position: absolute; left: 0; top: calc(4cqh + var(--row, 0) * 24cqh); width: max(76px, calc(var(--d) * .4)); padding: 6px; touch-action: none; }
-.flyer.is-flying { animation: fly-right var(--flight) linear both; }
-.flyer.to-left.is-flying { animation-name: fly-left; }
+/* Под полоской события его не видно и не достать, поэтому тогда он летит ниже неё. */
+.flyer { position: absolute; left: 0; top: max(calc(4cqh + var(--row, 0) * 24cqh), calc(var(--under, 0px) + 8px)); width: max(76px, calc(var(--d) * .4)); padding: 6px; touch-action: none; transition: top .25s; }
 .flyer.is-still { left: 14%; }
 .flyer.is-still.to-left { left: 62%; }
 .flyer img { width: 100%; filter: drop-shadow(0 0 7px rgb(255 244 200 / .85)); animation: flap .5s ease-in-out infinite alternate; }
-@keyframes fly-right { from { transform: translateX(-110%); } to { transform: translateX(calc(100cqw + 10%)); } }
-@keyframes fly-left { from { transform: translateX(calc(100cqw + 10%)); } to { transform: translateX(-110%); } }
 @keyframes flap { from { transform: translateY(-7%) rotate(-4deg); } to { transform: translateY(7%) rotate(4deg); } }
 .flyer__hint { position: absolute; left: 50%; top: 92%; padding: .15em .6em .2em; border: var(--line); border-radius: 9px; background: var(--brick); color: #fff8ea; font: 15px var(--display); translate: -50%; }
-[data-calm] .flyer.is-still { animation: none; }
+.is-silent .flyer { opacity: 0; pointer-events: none; }
 
 /* Другая сцена въезжает с той стороны, где её портрет. */
 .stage.from-left .play, .stage.from-left .stage__bg { animation: from-left .34s cubic-bezier(.2, .9, .3, 1); }
@@ -437,6 +443,14 @@ img { display: block; -webkit-user-drag: none; }
 .face__farm.is-idle .wide { display: none; }
 .face.is-on .face__pic { background: var(--mustard); transform: scale(1.07); }
 .face:not(.is-on):hover .face__pic { transform: translateY(-2px); }
+/* Идём к нему, а картинки ещё едут. Если успели сразу, кольца не видно. */
+.face.is-coming .face__pic { position: relative; }
+.face.is-coming .face__pic::after {
+  content: ''; position: absolute; inset: 0; border: 6px solid rgb(255 248 234 / .55); border-top-color: var(--brick); border-radius: 50%;
+  animation: coming .8s linear infinite, coming-in .15s .15s backwards;
+}
+@keyframes coming { to { rotate: 1turn; } }
+@keyframes coming-in { from { opacity: 0; } }
 .face__farm { padding: 1px 7px; border-radius: 8px; background: var(--ink); color: var(--paper); font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .face__dot { position: absolute; top: -1px; right: calc(50% - 30px); width: 17px; height: 17px; border: var(--line); border-radius: 50%; background: var(--brick); transform: scale(0); transition: transform .2s cubic-bezier(.3, 1.8, .5, 1); }
 .face.has-buy .face__dot { transform: scale(1); }
@@ -488,8 +502,27 @@ img { display: block; -webkit-user-drag: none; }
 [data-scene='zelensky'] .shop__head { color: #fff8ea; }
 .shop__list { flex: 1; min-height: 0; padding: 14px 14px 18px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 11px; scrollbar-width: thin; scrollbar-color: #b99b66 transparent; }
 
+/* Место в списке. «×6» стоит над углом строки, поэтому лежит рядом с ней, а не внутри: кнопка в кнопке не нажимается. */
+.slot { position: relative; flex: none; display: grid; }
+.row__more {
+  position: absolute; z-index: 1; right: 11px; top: -12px; padding: .1em .6em .14em; border: var(--line); border-radius: 10px;
+  background: var(--brick); color: #fff8ea; box-shadow: 0 2px 0 var(--ink); font-size: 14.5px; font-weight: 800; line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.row__more span { font-size: .85em; font-weight: 700; }
+.row__more:hover { background: #e65a3c; }
+.row__more:active { translate: 0 2px; box-shadow: none; }
+/* Нажимается больше, чем видно. */
+.row__more::before { content: ''; position: absolute; inset: -5px -8px -11px; }
+/* Какая клавиша нажимает строку: в покое маленькая в углу картинки, под мышью — поверх всей картинки. */
+.row__key { position: absolute; inset: 0; display: grid; place-items: end; border-radius: inherit; font: inherit; pointer-events: none; }
+.row__key b { min-width: 21px; margin: 0 -5px -4px 0; padding: 0 5px; border: 2.5px solid var(--ink); border-radius: 7px; background: #fff8ea; color: var(--ink); box-shadow: 0 2px 0 var(--ink); font-size: 13px; font-weight: 800; line-height: 17px; text-align: center; }
+:is(.row, .goal):hover .row__key { place-items: center; background: rgb(43 28 18 / .62); }
+:is(.row, .goal):hover .row__key b { min-width: 33px; margin: 0; border-width: 3px; border-radius: 9px; font-size: 22px; line-height: 30px; }
+.row.is-max .row__key, .goal:not(.is-ready, :hover) .row__key { display: none; }
+.goal__pic .row__key b { margin: 0 3px 5px 0; }
+
 .row {
-  position: relative; flex: none; display: grid; grid-template: "icon name price" 1fr "icon effect price" 1fr / auto 1fr auto; gap: 2px 11px; align-items: center; padding: 9px 12px 9px 9px;
+  position: relative; display: grid; grid-template: "icon name price" 1fr "icon effect price" 1fr / auto 1fr auto; gap: 2px 11px; align-items: center; padding: 9px 12px 9px 9px;
   border: var(--line); border-radius: 15px; background: var(--paper-dim); box-shadow: 0 4px 0 var(--ink); overflow: hidden;
   transition: background .15s, transform .06s, box-shadow .06s;
 }
@@ -542,7 +575,7 @@ img { display: block; -webkit-user-drag: none; }
 .need.is-met { background: #dcd3a4; }
 .need.is-met b::after { content: ' ✓'; color: #59602c; }
 .need.is-short { background: #f7b9a4; animation: pulse .6s ease-in-out infinite alternate; }
-.goal__pic { width: 62px; height: 62px; overflow: hidden; border-radius: 12px; background: var(--mustard); }
+.goal__pic { position: relative; width: 62px; height: 62px; overflow: hidden; border-radius: 12px; background: var(--mustard); }
 .goal__pic img { width: 88%; margin: -1% 0 0 6%; filter: brightness(0) opacity(.86); }
 .goal__pic .map { width: 168%; margin: -8% 0 0 -66%; }
 .goal__pic .map__sea { stroke: none; }
@@ -614,6 +647,11 @@ img { display: block; -webkit-user-drag: none; }
 .is-dealt .card:nth-child(2) { animation-delay: .06s; }
 .is-dealt .card:nth-child(3) { animation-delay: .12s; }
 @keyframes deal { from { transform: translateY(46%) rotate(4deg); opacity: 0; } }
+/* Следующая шкала из стопки: карточки переворачиваются на месте. */
+.is-swapped .card { animation: swap .2s cubic-bezier(.2, .9, .3, 1); }
+@keyframes swap { from { transform: rotateY(88deg) scale(.96); } }
+.bonus__queue.is-bump { animation: bump-queue .2s ease-out; }
+@keyframes bump-queue { 40% { transform: scale(1.14); } }
 
 /* ---------- бумажка: плёнка, папка, викторина, рычаг, источники ---------- */
 
@@ -869,6 +907,11 @@ img { display: block; -webkit-user-drag: none; }
   .toast__head img { width: 34px; height: 34px; }
   .toast__head b { font-size: 14px; }
   .toast__head span { margin-top: 2px; font-size: 12.5px; }
+  /* Сообщение без кнопок как можно ниже ростом: под ним голова героя. */
+  .toast[data-event='note'] .toast__head { gap: 7px; padding: 3px 9px 4px 6px; }
+  .toast[data-event='note'] .toast__head img { width: 29px; height: 29px; }
+  .toast[data-event='note'] .toast__head b { font-size: 13px; }
+  .toast[data-event='note'] .toast__head span { margin-top: 0; font-size: 12px; }
   .toast__choices { gap: 7px; padding: 0 7px 11px; }
   .toast__go { align-content: center; min-height: 40px; padding: 5px 5px 6px; }
   .toast__go i { font-size: 11px; }
@@ -902,7 +945,12 @@ img { display: block; -webkit-user-drag: none; }
 
   .shop__head { display: none; }
   .shop__empty { grid-column: 1 / -1; margin: 4px 6px; font-size: 14px; }
-  .shop__list { order: 2; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: min-content; gap: 8px; padding: 3px 8px calc(10px + var(--safe-b)); }
+  .shop__list { order: 2; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: min-content; gap: 14px 8px; padding: 10px 8px calc(10px + var(--safe-b)); }
+  .row__more { right: 5px; top: -10px; border-width: 2.5px; border-radius: 9px; font-size: 12.5px; }
+  /* Кнопка заходит на первую строку названия: место под ней оно не занимает. */
+  .slot:has(.row__more:not([hidden])) .row__name { padding-right: 30px; }
+  .row__more::before { inset: -5px -7px -15px -13px; }
+  .row__key, .toast__go kbd { display: none; }
   .row { grid-template: "icon name name" 1fr "icon effect price" auto / auto 1fr auto; gap: 2px 6px; padding: 5px 6px 7px 5px; border-radius: 12px; box-shadow: 0 3px 0 var(--ink); }
   .row__icon { width: 38px; height: 38px; padding: 2px; border-radius: 8px; }
   .row__name { align-self: center; font-size: 13px; line-height: 1.08; }
@@ -1111,7 +1159,8 @@ img { display: block; -webkit-user-drag: none; }
   .paper__go b { font-size: 19px; }
   .paper__go small { font-size: 15.5px; }
   .face__farm { font-size: 14px; }
-  .shop__list { gap: 13px; padding: 6px 14px 16px; }
+  .shop__list { gap: 19px 13px; padding: 13px 14px 16px; }
+  .row__more { right: 9px; top: -14px; border-width: 3px; border-radius: 11px; font-size: 17px; }
   .shop__empty { font-size: 18px; }
   .row { padding: 10px 12px 12px 10px; gap: 4px 12px; }
   .row__icon { width: 62px; height: 62px; }
@@ -1163,7 +1212,10 @@ img { display: block; -webkit-user-drag: none; }
   .shop__head { padding: 6px 12px 5px; }
   .shop__head b { font-size: 16px; }
   .shop__note { font-size: 12px; }
-  .shop__list { padding: 8px 8px 10px; gap: 8px; }
+  .shop__list { padding: 12px 8px 10px; gap: 13px; }
+  .row__more { right: 6px; top: -10px; border-width: 2.5px; border-radius: 9px; font-size: 12px; }
+  .row__more::before { inset: -5px -6px -14px -12px; }
+  .row__key, .toast__go kbd { display: none; }
   .row { padding: 5px 8px 6px 5px; gap: 1px 8px; border-radius: 12px; }
   .row__icon { width: 38px; height: 38px; }
   .row__name { font-size: 14px; }
@@ -1322,7 +1374,7 @@ img { display: block; -webkit-user-drag: none; }
   .row__name { font-size: 15.5px; }
   .row__price { padding: .28em .45em; font-size: 15px; }
 }
-@media (hover: none) { .card kbd, .key-only { display: none; } }
+@media (hover: none) { .card kbd, .key-only, .row__key, .toast__go kbd { display: none; } }
 
 /* Без тряски и вспышек: выключатель в меню, а пока его не трогали — настройка системы. */
 [data-calm] :is(*, *::before, *::after) { animation-duration: .01s !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 0s !important; }

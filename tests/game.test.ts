@@ -9,15 +9,15 @@ import { QUESTIONS } from '../src/data/quotes.ts';
 import { isFolder, SCENES } from '../src/data/scenes.ts';
 import { bonusName, EVENT_TEXTS, isPromise, NEWS, REGION_TEXTS, SCENE_TEXTS, UNITS } from '../src/data/texts.ts';
 import {
-  buy, click, makeOffer, offline, openingSummary, openNext, reveal, takeBonus, takeStep, tick,
+  buy, buyMany, click, makeOffer, offline, openingSummary, openNext, reveal, takeBonus, takeStep, tick,
 } from '../src/game/actions.ts';
 import {
   answerHimprom, answerPetty, callMontage, canPassLaw, canPause, giveToNabu, hidnistShare, passLaw, pullPause, repealLaw,
   waitingTape,
 } from '../src/game/cases.ts';
 import {
-  autoIncome, autoRate, bonusSize, canOpenNext, canReachGoal, FOLDER_SCENE, foldersEat, force, goalCost, hidnistRate,
-  isMap, legacyLevels, needle, nextNeed, pendingBonuses, price, scaleRange, scaleTop, soften, unit,
+  autoIncome, autoRate, bonusSize, bulk, canOpenNext, canReachGoal, FOLDER_SCENE, foldersEat, force, goalCost, hidnistRate,
+  isMap, legacyLevels, maxLevel, needle, nextNeed, pendingBonuses, price, scaleRange, scaleTop, soften, unit,
 } from '../src/game/economy.ts';
 import {
   answerEvent, answerQuiz, pickQuestion, possibleEvents, quizWaits, startEvent, tickEvents,
@@ -89,6 +89,46 @@ test('цены: база × множитель сцены × рост, зниж�
   s.balance = 1e12;
   for (let i = 0; i < 5; i++) buy(s, Z, row(Z, 'click'));
   assert.equal(s.scenes[Z]!.sale, 0);
+});
+
+test('«×N»: на кнопке ровно столько, сколько купится, и ровно та сумма', () => {
+  for (const [scene, kind, have, sale, start] of [
+    [Z, 'click', 500, 0, 0], [Z, 'auto', 4200, 0, 3], [Z, 'auto', 4200, 2, 3], [Z, 'click', 1, 0, 40],
+    [P, 'click', 1e9, 0, 6], [P, 'click', 1e24, 3, 6], [D, 'auto', 9000, 5, 1], [M, 'volunteer', 90_000, 1, 2], [K, 'crit', 1e15, 0, 2],
+  ] as const) {
+    const s = upTo(D);
+    s.scenes[scene]!.levels[kind] = start;
+    s.scenes[scene]!.sale = sale;
+    s.balance = have * unit(scene);
+    const { times, cost } = bulk(s, scene, row(scene, kind));
+    const bought = buyMany(s, scene, row(scene, kind), times);
+    const what = `${IDS[scene]} ${kind} на ${have}`;
+    assert.equal(bought, times, what);
+    close((have * unit(scene) - s.balance) / (have * unit(scene)), cost / have);
+    assert.equal(s.scenes[scene]!.levels[kind], start + times, what);
+    assert.equal(s.scenes[scene]!.sale, Math.max(0, sale - times), 'скидка потрачена на первые покупки');
+    // Больше не купить: или денег нет, или уровни кончились.
+    assert.equal(buy(s, scene, row(scene, kind)), false, `${what}: больше не купить`);
+  }
+});
+
+test('«×N»: не хватает — ноль, уровни кончились — ноль, лишнего не обещает', () => {
+  const s = upTo(D);
+  s.balance = 0;
+  assert.deepEqual(bulk(s, Z, row(Z, 'click')), { times: 0, cost: 0 });
+  s.balance = 1e30;
+  s.scenes[Z]!.levels.crit = 8;
+  assert.equal(bulk(s, Z, row(Z, 'crit')).times, maxLevel(row(Z, 'crit')) - 8);
+  s.scenes[Z]!.levels.crit = maxLevel(row(Z, 'crit'));
+  assert.deepEqual(bulk(s, Z, row(Z, 'crit')), { times: 0, cost: 0 });
+  // Ровно в обрез: хватает на три, и покупаются три.
+  const three = upTo(Z);
+  three.balance = Infinity;
+  const [a, b, c] = [0, 1, 2].map((lvl) => { three.scenes[Z]!.levels.click = lvl; return price(three, Z, row(Z, 'click')); }) as [number, number, number];
+  three.scenes[Z]!.levels.click = 0;
+  three.balance = (a + b + c) * unit(Z);
+  assert.deepEqual(bulk(three, Z, row(Z, 'click')), { times: 3, cost: a + b + c });
+  assert.equal(buyMany(three, Z, row(Z, 'click'), 99), 3);
 });
 
 test('крит: до 10 уровней, шанс 2% за уровень, клик ×10', () => {
@@ -520,6 +560,16 @@ test('сохранение с сайта до этого обновления: �
   assert.deepEqual([done.regions, done.free, done.endings], [B.REGIONS.length, true, ['pause']]);
   assert.equal(goalCost(done), null);
   assert.deepEqual([read({ ...old, step: 99 }).step, read({ ...old, season: 99 }).season], [B.STEPS.length - 1, B.SEASON_MULT.length - 1]);
+});
+
+test('сохранение до «одного окна на несколько шкал»: счётчик окон и подсказка с нуля, остальное то же', () => {
+  const now = third();
+  now.scenes[Z]!.shifts = 7;
+  const { hinted, ...rest } = now;
+  const old = { ...rest, scenes: now.scenes.map(({ offers, ...scene }) => scene) };
+  const back = deserialize(JSON.stringify({ savedAt: 0, state: old }), 0)!.state;
+  assert.deepEqual(back, now);
+  assert.deepEqual([back.hinted, back.scenes.map(({ offers }) => offers)], [false, [0, 0, 0]]);
 });
 
 test('битое сохранение не роняет игру', () => {

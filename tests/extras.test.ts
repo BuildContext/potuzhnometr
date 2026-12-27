@@ -245,14 +245,15 @@ test('все три концовки можно получить настоящ�
 
 test('новый круг: всё с нуля и сильнее, а медали, концовки и отвеченные вопросы остаются', () => {
   const s = upTo(D);
-  Object.assign(s, { regions: B.REGIONS.length, medals: ['finger', 'again'], endings: ['tape'], free: true });
+  Object.assign(s, { regions: B.REGIONS.length, medals: ['finger', 'again'], endings: ['tape'], free: true, hinted: true });
   s.quiz = { next: 3, asked: ['a', 'b'], right: 1 };
   passLaw(s);
   const next = newSeason(s);
-  const { season, medals, endings, quiz, ...rest } = next;
-  const { season: _, medals: __, endings: ___, quiz: ____, ...fresh } = newGame();
+  const { season, medals, endings, quiz, hinted, ...rest } = next;
+  const { season: _, medals: __, endings: ___, quiz: ____, hinted: _____, ...fresh } = newGame();
   assert.deepEqual(rest, fresh);
   assert.deepEqual([season, medals, endings, quiz], [1, ['finger', 'again'], ['tape'], { next: B.QUIZ.every, asked: ['a', 'b'], right: 1 }]);
+  assert.equal(hinted, true, 'подсказку в новом круге не повторяют');
   close(click(next, () => 1).gain, B.SEASON_MULT[1] * (1 + 2 * B.MEDAL_MULT));
   assert.equal(newSeason(newSeason(next)).season, lastSeason, 'после «2-3 років» снова «2-3 роки»');
   assert.deepEqual([B.SEASON_MULT.length, SEASONS.length], [3, 3]);

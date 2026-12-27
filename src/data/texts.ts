@@ -1018,11 +1018,14 @@ export const T = {
 
   hintTap: 'Тисни на прибор',
   hintKey: 'або пробіл',
-  hintBack: 'Йому є що докупити',
+  hintBack: 'Є що докупити',
 
   shop: 'Прокачка',
   shopEmpty: 'Клікай. Тут з’явиться, на що це витратити.',
   level: 'Рівень',
+  /** Кнопка «×6 за 2 588» в углу строки. */
+  bulk: (times: number) => `×${times}`,
+  bulkCost: (sum: string) => ` за ${sum}`,
   max: 'Максимум',
   open: 'Відкрити',
   goalTakes: (hero: string) => `Коштує весь баланс. ${hero} і прокачка лишаються, фармлять далі.`,
@@ -1133,7 +1136,7 @@ export const T = {
   tapeNabuDoes: (points: string) => `Папка під арештом, +${points} гідності`,
   tapeMontage: 'Це монтаж',
   tapeMontageDoes: 'Папка лишається, але їсть удвічі більше гідності',
-  tapeQuietText: 'Червона лампочка горить. Плівок немає.',
+  tapeQuietText: 'НАБУ працює. Плівок поки немає.',
   tapeHeld: 'Плівки пишуться, але не виходять. Закон.',
   moreTapes: (n: number) => `ще ${n}`,
   nextTape: 'Наступна плівка',

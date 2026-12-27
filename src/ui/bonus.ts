@@ -31,6 +31,9 @@ const icon = (index: number, id: BonusId) => art(id === 'more' ? 'bonus_more' : 
 const spot = (e: PointerEvent) =>
   (e.target as Element).closest('button')?.getBoundingClientRect() ?? new DOMRect(e.clientX - 45, e.clientY - 45, 90, 90);
 
+/** Карточки сменились на месте: столько второй клик двойного ещё не считается выбором, мс. */
+const SWAP_MS = 200;
+
 const inside = (box: DOMRect | null, e: PointerEvent) =>
   !!box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
 
@@ -50,6 +53,8 @@ export class BonusPopup {
   private shown = false;
   /** До этого момента карточки не нажимаются. */
   private lockedUntil = 0;
+  /** Карточки только что сменились на следующие: ждать нечего, и промах ничего не продлевает. */
+  private swapping = false;
   /** Нажатие началось уже после разблокировки. */
   private armed = false;
   /** Промежуток между нажатиями этого игрока, мс. */
@@ -70,7 +75,7 @@ export class BonusPopup {
     this.el.addEventListener('pointerdown', (e) => {
       this.armed = !this.locked;
       if (this.armed) this.zone = spot(e);
-      else if (inside(this.zone, e)) this.lock();
+      else if (!this.swapping && inside(this.zone, e)) this.lock();
     }, true);
   }
 
@@ -89,13 +94,14 @@ export class BonusPopup {
 
   /** Держит карточки запертыми заново: пробел по инерции или только что закрытое окно сверху. */
   hold(always = false): void {
-    if (this.shown && (always || this.locked)) this.lock();
+    if (this.shown && (always || (this.locked && !this.swapping))) this.lock();
   }
 
   private lock(): void {
     const ms = Math.min(B.BONUS_LOCK_MAX_MS, Math.max(B.BONUS_LOCK_MS, this.pace * B.BONUS_LOCK_PACE));
     this.lockedUntil = performance.now() + ms;
     this.armed = false;
+    this.swapping = false;
     this.el.style.setProperty('--lock', `${Math.round(ms)}ms`);
     this.el.classList.add('is-locked');
     replay(this.fuse, 'is-burning');
@@ -114,6 +120,28 @@ export class BonusPopup {
     this.lips.src = art(hasOwn(`${hero}_lips`) ? `${hero}_lips` : `${hero}_mouth`);
     this.mouth(false);
     this.words.replaceChildren(...unbroken(inSeason(line || T.bonusCalm, state.season)));
+    this.lay(state, index);
+    this.shown = true;
+    this.el.classList.add('is-on');
+    replay(this.cards, 'is-dealt');
+    this.lock();
+    // Фокус на самом окне, а не на карточке: иначе Enter по инерции выберет первую.
+    this.el.focus({ preventScroll: true });
+  }
+
+  /** Заполнена ещё одна шкала: окно и реплика те же, меняются только карточки. Ждать и читать заново нечего. */
+  deal(state: GameState, index: number): void {
+    this.lay(state, index);
+    this.lockedUntil = performance.now() + SWAP_MS;
+    this.armed = false;
+    this.swapping = true;
+    this.cards.classList.remove('is-dealt');
+    replay(this.cards, 'is-swapped');
+    replay(this.queue, 'is-bump');
+    this.el.focus({ preventScroll: true });
+  }
+
+  private lay(state: GameState, index: number): void {
     this.options = sceneAt(state, index).offer!.options;
     this.cards.replaceChildren(...this.options.map((id, i) => {
       const card = h('button', {
@@ -129,17 +157,12 @@ export class BonusPopup {
       h('kbd', {}, String(i + 1)));
       return card;
     }));
-    this.shown = true;
-    this.el.classList.add('is-on');
-    replay(this.cards, 'is-dealt');
-    this.lock();
-    // Фокус на самом окне, а не на карточке: иначе Enter по инерции выберет первую.
-    this.el.focus({ preventScroll: true });
   }
 
   hide(): void {
     this.shown = false;
     this.el.classList.remove('is-on');
+    this.cards.classList.remove('is-swapped');
   }
 
   /** Клавиши 1-3. */

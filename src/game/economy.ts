@@ -139,20 +139,39 @@ export const pointsOpen = (state: GameState, points: Points) => state.scenes.len
 export const maxLevel = (row: RowDef) =>
   'list' in row.price ? row.price.list.length : row.price.max ?? Infinity;
 
-/** Цена следующего уровня в единицах сцены, целое число. */
-export function price(state: GameState, index: number, row: RowDef): number {
-  const scene = sceneAt(state, index);
-  const lvl = level(scene, row.kind);
+/** Сколько стоит уровень lvl этой строки. sale — действует ли скидка. */
+function priceOf(index: number, row: RowDef, lvl: number, sale: boolean): number {
   if (lvl >= maxLevel(row)) return Infinity;
   const base = 'list' in row.price
     ? row.price.list[lvl]!
     : row.price.base * row.price.growth ** lvl;
-  const off = scene.sale > 0 ? 1 - B.BONUS_SALE_OFF : 1;
-  return Math.ceil(base * B.SCENE_PRICE_MULT[sceneDef(index).id] * off);
+  return Math.ceil(base * B.SCENE_PRICE_MULT[sceneDef(index).id] * (sale ? 1 - B.BONUS_SALE_OFF : 1));
+}
+
+/** Цена следующего уровня в единицах сцены, целое число. */
+export function price(state: GameState, index: number, row: RowDef): number {
+  const scene = sceneAt(state, index);
+  return priceOf(index, row, level(scene, row.kind), scene.sale > 0);
 }
 
 export const canBuy = (state: GameState, index: number, row: RowDef) =>
   state.balance >= price(state, index, row) * unit(index);
+
+/** Сколько раз подряд хватит на эту строку и сколько это стоит в единицах сцены.
+ *  Каждый следующий уровень дороже, а скидка может кончиться на полпути. */
+export function bulk(state: GameState, index: number, row: RowDef): { times: number; cost: number } {
+  const scene = sceneAt(state, index);
+  const have = state.balance / unit(index);
+  const lvl = level(scene, row.kind);
+  let [times, cost] = [0, 0];
+  for (;;) {
+    const next = cost + priceOf(index, row, lvl + times, scene.sale > times);
+    // Бесконечность — уровни кончились. Прибавка меньше точности числа — дальше считать нечего.
+    if (!(next <= have) || next === cost) return { times, cost };
+    cost = next;
+    times++;
+  }
+}
 
 /** Есть ли герою что купить. Для точки под портретом. */
 export const hasSomethingToBuy = (state: GameState, index: number) =>

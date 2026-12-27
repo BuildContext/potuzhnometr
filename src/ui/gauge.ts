@@ -59,7 +59,7 @@ function face(): string {
       ${worn(3, '<path transform="translate(288 124) rotate(-37)" d="M-42 -11 l4 5 l-4 6 l4 5 l-4 6 H42 l-4 -6 l4 -5 l-4 -6 l4 -5 Z" fill="#f6e3a6" fill-opacity=".86" stroke="#c9a95c" stroke-width="2"/>')}
       ${worn(9, crack('M88 262 L112 248 L110 230 L132 218 L140 200 M112 248 L128 254 M110 230 L96 221'))}
       <g class="gauge__plates">${plate('min', 50)}${plate('max', 350)}</g>
-      ${worn(5, `<g transform="rotate(5 350 306)"><image href="${art('cardboard')}" x="289" y="258" width="122" height="94"/>
+      ${worn(5, `<g transform="rotate(5 350 306)"><image class="gauge__board" x="289" y="258" width="122" height="94"/>
         <g transform="translate(350 303)" stroke-linecap="round"><text class="gauge__was" data-n="was" y="-11" text-anchor="middle" fill="var(--ink)" stroke="none"></text>
           <path class="gauge__strike" d="M-26 -14 L26 -21" stroke="#d4482d" stroke-width="4"/>
           <text class="gauge__now" data-n="now" y="19" text-anchor="middle" fill="var(--ink)" stroke="none"></text></g></g>`, 'gauge__card')}
@@ -80,6 +80,7 @@ export class Gauge {
   private second: SVGGElement;
   private lag = new Spring(48, 4.5);
   private worn: SVGGElement[];
+  private board: Element;
   private shifts = -1;
   private value = 0;
   private over = false;
@@ -97,6 +98,7 @@ export class Gauge {
     this.word = pic.querySelector('.gauge__word')!;
     this.total = pic.querySelector('.gauge__total')!;
     this.worn = [...pic.querySelectorAll<SVGGElement>('[data-worn]')];
+    this.board = pic.querySelector('.gauge__board')!;
     const number = (n: string) => pic.querySelector<SVGTextElement>(`[data-n=${n}]`)!;
     this.numbers = { min: number('min'), mid: number('mid'), max: number('max'), was: number('was'), now: number('now') };
   }
@@ -107,6 +109,8 @@ export class Gauge {
     // Новая сцена приходит с прибором, который уже такой: подпрыгивает только то, что приделали сейчас.
     const now = shifts === this.shifts + 1;
     this.shifts = shifts;
+    // Картонку приделают на пятом сдвиге. Качать её на старте игры незачем, а на сдвиг раньше — самое время.
+    if (shifts >= 4) this.board.setAttribute('href', art('cardboard'));
     for (const el of this.worn) {
       const on = shifts >= Number(el.dataset.worn);
       if (on && now && !el.classList.contains('is-on')) replay(el, 'is-fresh');
