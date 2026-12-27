@@ -2,8 +2,15 @@
 import { UNITS } from '../data/texts.ts';
 
 const STEPS: [number, string][] = [
+  [1e33, ' дцлн'], [1e30, ' нонлн'], [1e27, ' октлн'], [1e24, ' сптлн'],
   [1e21, ' скстлн'], [1e18, ' квнтлн'], [1e15, ' квдрлн'], [1e12, ' трлн'], [1e9, ' млрд'], [1e6, ' млн'], [1e3, ' тис.'],
 ];
+
+/** 999,5 тис. — это уже «1 млн», а не «1000 тис.». */
+const NEXT = 0.9995;
+/** Дальше слов нет. */
+const WORDLESS = 1e36 * NEXT;
+const exponent = (n: number) => n.toExponential(1).replace('.', ',').replace('e+', '·10^');
 
 const group = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
 /** 0.05 → «0,05», 2.50 → «2,5». */
@@ -14,22 +21,22 @@ export const comma = (n: number, digits = 2) =>
 export function short(n: number): string {
   if (n < 10) return comma(Math.round(n * 10) / 10, 1);
   if (n < 9999.5) return group(Math.round(n));
-  if (n >= 1e24) return n.toExponential(1).replace('.', ',').replace('e+', '·10^');
-  const [step, word] = STEPS.find(([limit]) => n >= limit * 0.99995)!;
+  if (n >= WORDLESS) return exponent(n);
+  const [step, word] = STEPS.find(([limit]) => n >= limit * NEXT)!;
   const value = n / step;
   return (comma(value, value < 100 ? 1 : 0) + word).replace(' ', '\u00a0');
 }
 
 /** Сила клика и автофарм: сразу в тысячах и миллионах, без единицы сцены. 14 · 1,4к · 14к · 2,5 млн */
 export function power(n: number, digits = 0): string {
-  const [step, word] = n < 999.5 ? [1, ''] : STEPS.find(([limit]) => n >= limit * 0.9995)!;
+  if (n >= WORDLESS) return exponent(n);
+  const [step, word] = n < 999.5 ? [1, ''] : STEPS.find(([limit]) => n >= limit * NEXT)!;
   const value = n / step;
   return comma(value, value < 9.95 ? 1 : digits) + (step === 1e3 ? 'к' : word.replace(' ', '\u00a0'));
 }
 
 /** Главный счётчик: до миллиона все цифры, чтобы каждый клик было видно. */
 export const full = (n: number) => (n < 1e6 ? group(Math.floor(n)) : short(n));
-
 
 /** 1 раз, 2 рази, 5 разів, 2,5 рази, 12 тис. разів. */
 export function plural(n: number, [one, few, many]: readonly [string, string, string]): string {

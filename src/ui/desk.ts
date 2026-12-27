@@ -15,6 +15,7 @@ import type { CaseItem, GameState } from '../game/state.ts';
 import { art } from './art.ts';
 import { h, pick, replay, setText } from './dom.ts';
 import { clock, duration, full, percent, short, withUnit } from './format.ts';
+import { medalsSheet } from './medals.ts';
 import { Paper, sourceLink, type Action } from './paper.ts';
 import { play } from './sound.ts';
 
@@ -340,6 +341,9 @@ export class Desk {
       actions: [this.done()],
     });
   }
+
+  /** Страница медалей из меню. */
+  medals(): void { this.paper.show({ ...medalsSheet(this.host.state()), actions: [this.done()] }); }
 
   private done(): Action {
     return { text: T.got, run: () => this.paper.close() };

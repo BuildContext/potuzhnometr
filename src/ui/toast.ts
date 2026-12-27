@@ -12,6 +12,8 @@ import { percent, short } from './format.ts';
 const LOCK_MS = 600;
 /** Сколько висит сообщение без кнопок. */
 const NOTE_MS = 4200;
+/** Сколько ещё висит, когда попап над ним закрыли. */
+const COVERED_MS = 2200;
 
 interface Choice { tag?: string; text: string; note?: string }
 
@@ -22,8 +24,8 @@ export class Toast {
   private showing: EventId | null = null;
   private readyAt = 0;
   private until = 0;
-  /** Сообщение, которое пришло, пока на экране событие. */
-  private next: [icon: string, title: string, text: string] | null = null;
+  /** Сообщения, которые пришли, пока на экране событие или прошлое сообщение. */
+  private queue: [icon: string, title: string, text: string][] = [];
   private onAnswer: (yes: boolean, el: HTMLElement) => void;
 
   constructor(onAnswer: (yes: boolean, el: HTMLElement) => void) { this.onAnswer = onAnswer; }
@@ -53,9 +55,9 @@ export class Toast {
     this.until = Infinity;
   }
 
-  /** Чем кончилось: без кнопок, само уходит. */
+  /** Чем кончилось: без кнопок, само уходит. Несколько подряд ждут друг друга, а событие — даже когда его полоска уже спряталась. */
   note(icon: string, title: string, text: string): void {
-    if (this.showing) { this.next = [icon, title, text]; return; }
+    if (!this.el.hidden || this.showing) { this.queue.push([icon, title, text]); return; }
     this.build(icon, title, text, []);
     this.el.dataset.event = 'note';
     this.until = performance.now() + NOTE_MS;
@@ -88,14 +90,20 @@ export class Toast {
     this.showing = null;
     this.choices = [];
     this.el.hidden = true;
-    if (!this.next) return;
-    const [icon, title, text] = this.next;
-    this.next = null;
-    this.note(icon, title, text);
+    const next = this.queue.shift();
+    if (next) this.note(...next);
   }
 
-  frame(state: GameState): void {
+  /** Игра началась заново: старые новости никому не нужны. */
+  clear(): void {
+    this.queue = [];
+    this.hide();
+  }
+
+  /** covered — поверх открыт попап или карточка: сообщение их дождётся, иначе его никто не прочтёт. */
+  frame(state: GameState, covered: boolean): void {
     if (this.el.hidden) return;
+    if (covered) this.until = Math.max(this.until, performance.now() + COVERED_MS);
     const { active } = state.events;
     // Состояние главнее: после «Почати з нуля» или долгого сна события уже нет.
     if (this.showing && active?.id !== this.showing) { this.hide(); return; }

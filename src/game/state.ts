@@ -1,4 +1,5 @@
-import { EVENT_EVERY, PETTY, QUIZ, TAPE_FIRST, type FolderKind, type PettyId } from '../data/balance.ts';
+import { CATCH, EVENT_EVERY, PETTY, QUIZ, TAPE_FIRST, type FolderKind, type PettyId } from '../data/balance.ts';
+import type { MedalId } from './medals.ts';
 import type { RowKind } from '../data/scenes.ts';
 import { SCENES } from '../data/scenes.ts';
 
@@ -77,7 +78,12 @@ export interface Timers {
   blackout: number;
   /** Конституція на паузі. */
   pause: number;
+  /** Поймал то, что летело мимо: клики сильнее. */
+  caught: number;
 }
+
+/** Чем кончилось: clean — папки отдал, tape — «це монтаж», pause — Конституція стояла на паузе. */
+export type EndingId = 'clean' | 'tape' | 'pause';
 
 export interface GameState {
   version: number;
@@ -90,8 +96,15 @@ export interface GameState {
   shame: boolean;
   /** Сколько областей уже на карте. */
   regions: number;
+  /** Сколько шагов уже сделано в следующей области. */
+  step: number;
   /** Финал досмотрен, дальше свободная игра. */
   free: boolean;
+  /** Который круг: 0 — «2-3 неділі», 1 — «2-3 місяці», 2 — «2-3 роки». */
+  season: number;
+  /** Это остаётся и в новом круге. */
+  medals: MedalId[];
+  endings: EndingId[];
   /** Сколько секунд игрок не кликает. Для «Глибокого занепокоєння». */
   still: number;
   /** Открытые сцены по порядку. Последняя — текущий рубеж. */
@@ -111,6 +124,8 @@ export interface GameState {
     bill: number | null;
     /** Через сколько секунд снова можно хвилину мовчання. */
     silenceIn: number;
+    /** Через сколько секунд мимо пролетит подарок. */
+    flyIn: number;
   };
   /** «Було чи вигадали?»: next — через сколько секунд новая карточка, asked — имена вопросов с ответом. */
   quiz: { next: number; asked: string[]; right: number };
@@ -133,6 +148,18 @@ export interface GameState {
     recorded: number;
     /** Сколько секунд Конституція стояла на паузі. */
     paused: number;
+    /** Для медалей: сколько поймал, сколько хвилин промолчал, сколько раз встретил бобра, сколько счетов за беседку пришло. */
+    caught: number;
+    silences: number;
+    beavers: number;
+    bills: number;
+    /** Сколько полей разминировал без помощи Патрона. */
+    fields: number;
+    /** Самый длинный стрим, пока игра была закрыта, и самая длинная пауза между кликами, в секундах. */
+    away: number;
+    still: number;
+    /** Гідність хоть раз съели до нуля. */
+    shamed: boolean;
   };
 }
 
@@ -154,20 +181,27 @@ export function newGame(): GameState {
     hidnist: 0,
     shame: false,
     regions: 0,
+    step: 0,
     free: false,
+    season: 0,
+    medals: [],
+    endings: [],
     still: 0,
-    timers: { victory: 0, shashlyk: 0, himprom: 0, blackout: 0, pause: 0 },
+    timers: { victory: 0, shashlyk: 0, himprom: 0, blackout: 0, pause: 0, caught: 0 },
     cases: {
       items: [], nextTape: TAPE_FIRST, tapes: 0, heldBack: 0, himprom: 'no', petty: null, pettyDone: [], nextPetty: PETTY.first,
     },
     levers: { pauseIn: 0, law: 0, lawUsed: false },
-    events: { next: EVENT_EVERY[0], active: null, last: null, bill: null, silenceIn: 0 },
+    events: { next: EVENT_EVERY[0], active: null, last: null, bill: null, silenceIn: 0, flyIn: CATCH.first },
     quiz: { next: QUIZ.every, asked: [], right: 0 },
     scenes: [newScene()],
     view: 0,
     offersTaken: 0,
     minute: 0,
-    stats: { seconds: 0, clicks: 0, crits: 0, buys: 0, promises: 0, openedAt: [0], finishedAt: null, recorded: 0, paused: 0 },
+    stats: {
+      seconds: 0, clicks: 0, crits: 0, buys: 0, promises: 0, openedAt: [0], finishedAt: null, recorded: 0, paused: 0,
+      caught: 0, silences: 0, beavers: 0, bills: 0, fields: 0, away: 0, still: 0, shamed: false,
+    },
   };
 }
 

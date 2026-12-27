@@ -50,6 +50,10 @@ export const CONCERN_PRICE = 2000;
 export const CONCERN_WAIT = 5;
 export const CONCERN_MULT = 10;
 
+/** Гость на чужой сцене: и он у себя, и хозяин фармят во столько раз чаще. */
+export const GUEST_PRICE = 9000;
+export const GUEST_MULT = 1.5;
+
 /** Папки Міндіча вместо «Ривка». Сила растёт, гідність утекает, и у каждого уровня потом своя плёнка. */
 export const FOLDERS = {
   /** «Мідас»: шлагбаум. */
@@ -102,15 +106,20 @@ export const BEAVER = { minutes: 1, reward: 0.05 };
 /** Хвилина мовчання: 10 секунд, не чаще раза в 20 минут. */
 export const SILENCE = { seconds: 10, every: 1200, reward: 0.04 };
 
+/** Подарок с крыльями пролетает мимо раз в минуту-две. Поймал — клики вдвое сильнее, но недолго. */
+export const CATCH = { first: 50, every: [60, 120], flight: 8, mult: 2, seconds: 12 } as const;
+
 /** «Було чи вигадали?»: новая карточка раз в 4 минуты, начиная с телемарафона. Ждёт сколько нужно. */
 export const QUIZ = { every: 240, reward: 0.02 };
 
 /** Каждый уровень у любого другого героя: +1% к силе клика. */
 export const LEGACY_PER_LEVEL = 0.01;
 
-/** Шкала прибора: 100 → 250 → 1000 → 2500 → … */
+/** Шкала прибора: 100 → 250 → 1000 → 2500 → … На карте отметки чаще: 100 → 200 → 500 → 1000,
+ *  иначе между попапами там проходит по 10 минут. */
 export const SCALE_FIRST = 100;
-export const SCALE_HALF_STEP = 2.5;
+export const SCALE_MARKS = [1, 2.5];
+export const SCALE_MARKS_MAP = [1, 2, 5];
 export const SHIFT_MULT = 1.1;
 
 /** Бонусы за заполненную шкалу. «Ще потужніше» у всех один и тот же. Остальные каждый герой называет
@@ -144,26 +153,45 @@ export const SMALL_OFFERS = 2;
 export const OPEN = {
   arestovych: { price: 1500 },
   zelensky: { price: 50_000 },
-  marathon: { price: 400_000 },
-  tck: { price: 2_000_000, nezlamnist: 80 },
-  partners: { price: 6_000_000, nezlamnist: 300, hidnist: 200 },
-  mindich: { price: 15_000_000, nezlamnist: 800, hidnist: 800 },
-  border: { price: 5_000_000, nezlamnist: 1500, hidnist: 1500 },
+  marathon: { price: 500_000 },
+  tck: { price: 2_500_000, nezlamnist: 80 },
+  partners: { price: 9_000_000, nezlamnist: 300, hidnist: 200 },
+  mindich: { price: 25_000_000, nezlamnist: 800, hidnist: 800 },
+  border: { price: 8_000_000, nezlamnist: 1500, hidnist: 1500 },
 };
 
 /** Карта. Область стоит все три вида очков, и они тратятся. Гідності просят меньше: кто на каждую плёнку
  *  отвечал «це монтаж», иначе по полчаса ждал бы её одну. */
 export const REGIONS = [
   { id: 'kharkiv', price: 375_000, nezlamnist: 500, hidnist: 500 },
-  { id: 'zaporizhzhia', price: 1_500_000, nezlamnist: 1700, hidnist: 1700 },
-  { id: 'kherson', price: 4_400_000, nezlamnist: 3300, hidnist: 2900 },
-  { id: 'donetsk', price: 10_000_000, nezlamnist: 5000, hidnist: 4100 },
-  { id: 'luhansk', price: 19_000_000, nezlamnist: 6800, hidnist: 5300 },
-  { id: 'crimea', price: 31_000_000, nezlamnist: 8500, hidnist: 6500 },
+  { id: 'zaporizhzhia', price: 2_600_000, nezlamnist: 1700, hidnist: 1600 },
+  { id: 'kherson', price: 8_000_000, nezlamnist: 2900, hidnist: 2500 },
+  { id: 'donetsk', price: 18_000_000, nezlamnist: 4200, hidnist: 3400 },
+  { id: 'luhansk', price: 34_000_000, nezlamnist: 5400, hidnist: 4300 },
+  { id: 'crimea', price: 60_000_000, nezlamnist: 6500, hidnist: 5000 },
 ] as const;
 export type RegionId = (typeof REGIONS)[number]['id'];
-/** Каждая область: во столько раз сильнее клик на карте. */
+/** Каждая область: во столько раз сильнее клик на карте. Прибавка делится на три шага поровну. */
 export const REGION_MULT = 1.4;
+/** Область возвращается за три шага: каждый берёт свою долю цены и свои очки. Вместе — ровно цена области. */
+export const STEPS = [
+  { id: 'mines', price: 0.2, nezlamnist: 0, hidnist: 0 },
+  { id: 'light', price: 0.35, nezlamnist: 1, hidnist: 0 },
+  { id: 'train', price: 0.45, nezlamnist: 0, hidnist: 1 },
+] as const;
+export type StepId = (typeof STEPS)[number]['id'];
+
+/** Поле, которое разминирует Патрон. tries — сколько раз можно понюхать, косточка добавляет ещё один.
+ *  Не нашёл всё — остальное Патрон найдёт сам, но награда меньше. Никто не взрывается. */
+export const FIELD = { cols: 5, rows: 4, mines: 3, tries: 6, bones: 1, junk: 3, minutes: 1, reward: 0.05 } as const;
+
+/** Круги: «2-3 неділі», «2-3 місяці», «2-3 роки». Во столько раз сильнее всё, чтобы второй раз шло быстрее. */
+export const SEASON_MULT = [1, 5, 25] as const;
+/** Концовка «Кава на паузі»: Конституція простояла на паузе хотя бы столько секунд. */
+export const ENDING_PAUSED = 540;
+
+/** Каждая медаль: +1% к силе клика везде. */
+export const MEDAL_MULT = 0.01;
 
 /** Строка проявляется, когда набрана такая доля её цены. */
 export const REVEAL_SHARE = 0.5;

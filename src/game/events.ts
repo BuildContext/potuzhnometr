@@ -28,7 +28,9 @@ export type EventNews =
   | { what: 'bill'; amount: number }
   /** Темнота кончилась, незламність прибавилась. */
   | { what: 'light'; points: number }
-  | { what: 'silence'; points: number };
+  | { what: 'silence'; points: number }
+  /** Мимо летит подарок. */
+  | { what: 'fly' };
 
 export function startEvent(state: GameState, id: EventId, random: Random): void {
   const { events } = state;
@@ -56,6 +58,7 @@ export function tickEvents(state: GameState, dt: number, waiting: boolean, rando
     events.bill -= dt;
     if (events.bill <= 0) {
       events.bill = null;
+      state.stats.bills++;
       const amount = Math.min(state.minute * B.SHASHLYK.billMinutes, state.balance * B.SHASHLYK.billMax) * soften(state);
       state.balance -= amount;
       news.push({ what: 'bill', amount });
@@ -63,7 +66,15 @@ export function tickEvents(state: GameState, dt: number, waiting: boolean, rando
   }
   if (waiting) return news;
   if (quizOpen(state)) state.quiz.next = Math.max(0, state.quiz.next - dt);
+  timers.caught = Math.max(0, timers.caught - dt);
   const { active } = events;
+  if (active?.id !== 'silence') {
+    events.flyIn -= dt;
+    if (events.flyIn <= 0) {
+      events.flyIn = B.CATCH.flight + B.CATCH.every[0] + random() * (B.CATCH.every[1] - B.CATCH.every[0]);
+      news.push({ what: 'fly' });
+    }
+  }
   if (active) {
     active.left -= dt;
     if (active.left > 0) return news;
@@ -71,6 +82,7 @@ export function tickEvents(state: GameState, dt: number, waiting: boolean, rando
     if (active.id === 'silence' && !active.broken) {
       const points = hidnistShare(state, B.SILENCE.reward);
       state.hidnist += points;
+      state.stats.silences++;
       news.push({ what: 'silence', points });
     } else news.push({ what: 'gone', id: active.id });
     return news;
@@ -117,6 +129,7 @@ export function answerEvent(state: GameState, yes: boolean, random: Random):
       return {};
     }
     case 'beaver': {
+      state.stats.beavers++;
       const gifts = ['money', 'nezlamnist', 'hidnist'] as const;
       const gift = gifts[Math.floor(random() * gifts.length)]!;
       if (gift === 'money') {

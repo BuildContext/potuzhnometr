@@ -3,6 +3,7 @@
 #   tools/sprite.sh hero  arestovych [исходник]   герой: режется на части для анимации
 #   tools/sprite.sh item  item_marker             предметы и юниты: обрезка пустых краёв
 #   tools/sprite.sh scene bg_1                    фоны: без очистки
+#   HEAD="x,y …" tools/sprite.sh head <образ> <исходник>   только голова по обводу: борода поверх того же тела
 # FUZZ=15 tools/sprite.sh … — если пропали розовые или фиолетовые детали.
 #
 # Герои рисуются по образцу style_ref.png, поэтому поза и место в кадре у всех одни и те же.
@@ -71,6 +72,24 @@ case $kind in
       magick "$tmp/${p}_full.png" "${canvas[@]}" "${light[@]}" "PNG8:$sprites/${name}_$p.png" &
     done; wait
     magick identify -format '%f %wx%h %b\n' "$sprites/${name}"_{idle,head,arm,body}.png ;;
+
+  head)
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    canvas=(-crop 448x880+288+72 +repage)
+    magick "$raw" "${key[@]}" "$tmp/cut.png"
+    size=$(magick identify -format '%wx%h' "$raw")
+    magick -size "$size" xc:black -fill white -draw "polygon $HEAD" -alpha off "$tmp/poly.png"
+    # Между обводом и чёрным контуром бороды остаётся полоска одежды: заливка снаружи съедает её до контура.
+    magick "$tmp/cut.png" -background white -alpha remove -colorspace Gray -threshold 30% "$tmp/light.png"
+    magick "$tmp/light.png" \( "$tmp/poly.png" -negate \) -compose Lighten -composite -colorspace sRGB -type truecolor \
+      -fill red -draw 'color 0,0 floodfill' -fill black +opaque red -fill white -opaque red "$tmp/outer.png"
+    # Волосы и уши обрезаны по прозрачному фону, их не трогаем: заливка нужна только ниже ушей.
+    magick "$tmp/outer.png" -alpha off -fill black -draw "rectangle 0,0 2000,452" -negate -alpha off -morphology Open Disk:2 "$tmp/inside.png"
+    magick "$tmp/poly.png" "$tmp/inside.png" -alpha off -compose Multiply -composite -blur 0x0.6 "$tmp/head.png"
+    magick "$tmp/cut.png" \( +clone -alpha extract "$tmp/head.png" -compose Multiply -composite \) \
+      -alpha off -compose CopyOpacity -composite "${canvas[@]}" "${light[@]}" "PNG8:$sprites/${name}_head.png"
+    magick "$tmp/cut.png" "${canvas[@]}" "${light[@]}" "PNG8:$sprites/${name}_idle.png"
+    magick identify -format '%f %wx%h %b\n' "$sprites/${name}"_{head,idle}.png ;;
 
   *) echo "Неизвестный вид: $kind" >&2; exit 1 ;;
 esac

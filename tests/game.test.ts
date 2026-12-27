@@ -6,10 +6,10 @@ import * as B from '../src/data/balance.ts';
 import { CASES, HIMPROM_CARD, LEVER_CARDS, PETTY_CARDS, TAPES, type Card } from '../src/data/cards.ts';
 import { MAP_REGIONS } from '../src/data/map.ts';
 import { QUESTIONS } from '../src/data/quotes.ts';
-import { isFolder, SCENES, type RowKind } from '../src/data/scenes.ts';
+import { isFolder, SCENES } from '../src/data/scenes.ts';
 import { bonusName, EVENT_TEXTS, isPromise, NEWS, REGION_TEXTS, SCENE_TEXTS, UNITS } from '../src/data/texts.ts';
 import {
-  buy, click, makeOffer, offline, openingSummary, openNext, reveal, takeBonus, takeRegion, tick,
+  buy, click, makeOffer, offline, openingSummary, openNext, reveal, takeBonus, takeStep, tick,
 } from '../src/game/actions.ts';
 import {
   answerHimprom, answerPetty, callMontage, canPassLaw, canPause, giveToNabu, hidnistShare, passLaw, pullPause, repealLaw,
@@ -25,39 +25,7 @@ import {
 import { deserialize, serialize } from '../src/game/save.ts';
 import { newGame, type BonusId, type GameState } from '../src/game/state.ts';
 import { power, short, withUnit } from '../src/ui/format.ts';
-
-const row = (scene: number, kind: string) => SCENES[scene]!.rows.find((r) => r.kind === kind)!;
-const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(b)), `${a} ≠ ${b}`);
-
-const IDS = ['patron', 'arestovych', 'zelensky', 'marathon', 'tck', 'partners', 'mindich', 'border'] as const;
-/** Номера сцен: Патрон, Арестович, Зеленский, телемарафон, ТЦК, партнёры, Міндіч, карта. */
-const [P, A, Z, M, K, W, N, D] = IDS.map((_, i) => i) as [number, number, number, number, number, number, number, number];
-const ALL = SCENES.map((_, i) => i);
-const count = <T>(list: T[], item: T) => list.filter((x) => x === item).length;
-
-/** Что куплено у пройденных героев. */
-const BOUGHT: Partial<Record<RowKind, number>>[] = [{ click: 6, auto: 4, crit: 1 }, { click: 10, auto: 5, dash: 1 }];
-
-/** Игра, где открыта сцена n и ни одной дальше. Открывается честно, за полную цену. */
-function upTo(n: number): GameState {
-  const s = newGame();
-  for (let i = 0; i < n; i++) {
-    s.scenes[i]!.levels = { ...(BOUGHT[i] ?? { click: 10, auto: 5 }) };
-    pay(s);
-    assert.ok(openNext(s), `сцена ${i + 1} открывается`);
-  }
-  return s;
-}
-
-/** Ровно столько всего, сколько просит ближайшая цель. */
-function pay(s: GameState): void {
-  const cost = goalCost(s)!;
-  s.balance = cost.price * unit(s.scenes.length - 1);
-  s.nezlamnist = Math.max(s.nezlamnist, cost.nezlamnist ?? 0);
-  s.hidnist = Math.max(s.hidnist, cost.hidnist ?? 0);
-}
-
-const third = () => upTo(Z);
+import { A, ALL, close, count, D, eventsOnly, IDS, K, M, N, P, pay, row, third, upTo, W, Z } from './help.ts';
 
 test('порядок сцен: разогрев с Патроном, в конце карта', () => {
   assert.deepEqual(SCENES.map((s) => s.id), [...IDS]);
@@ -85,9 +53,11 @@ test('клик даёт 1, прокачка прибавляет к базе, р
 });
 
 test('шкала 100 → 250 → 1000 → 2500 → 10 тыс. → 25 тыс.', () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5].map(scaleTop), [100, 250, 1000, 2500, 10_000, 25_000]);
-  assert.deepEqual(scaleRange(0), [0, 100]);
-  assert.deepEqual(scaleRange(2), [250, 1000]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((n) => scaleTop(n, P)), [100, 250, 1000, 2500, 10_000, 25_000]);
+  assert.deepEqual(scaleRange(0, P), [0, 100]);
+  assert.deepEqual(scaleRange(2, P), [250, 1000]);
+  // На карте отметки чаще.
+  assert.deepEqual([0, 1, 2, 3, 4].map((n) => scaleTop(n, D)), [100, 200, 500, 1000, 2000]);
 });
 
 test('покупка не двигает стрелку назад, после сдвига стрелка снова внизу', () => {
@@ -145,7 +115,7 @@ test('бонусы: сначала по 2, потом по 3, без повто�
     const s = run % 2 ? newGame() : third();
     const i = s.scenes.length - 1;
     s.scenes[i]!.levels.auto = run % 3 ? 1 : 0;
-    s.scenes[i]!.earned = scaleTop(9) * unit(i);
+    s.scenes[i]!.earned = scaleTop(9, i) * unit(i);
     for (let n = 0; n < 6; n++) {
       assert.ok(makeOffer(s, i, Math.random));
       const { options } = s.scenes[i]!.offer!;
@@ -247,7 +217,7 @@ test('переход: баланс 0, новый герой с нуля, ста�
   assert.equal(s.balance, 0);
   assert.equal(s.view, A);
   assert.deepEqual(s.scenes[A]!.levels, {});
-  assert.deepEqual(scaleRange(s.scenes[A]!.shifts), [0, 100]);
+  assert.deepEqual(scaleRange(s.scenes[A]!.shifts, A), [0, 100]);
   assert.equal(autoIncome(s, P), farm);
   assert.equal(legacyLevels(s, A), 16);
   close(force(s, A), 1.16);
@@ -296,40 +266,64 @@ test('цели просят очки, но не забирают их: без н
   assert.ok(openNext(s));
 });
 
-test('карта: области по порядку, платят тремя видами очков, сдача остаётся', () => {
+test('карта: область возвращается за три шага, каждый просит своё, сдача остаётся', () => {
   const s = upTo(D);
   s.scenes[D]!.levels = { click: 3 };
   assert.equal(openNext(s), false, 'за картой сцен нет');
   B.REGIONS.forEach((region, n) => {
     const base = force(s, D);
-    assert.ok(REGION_TEXTS[region.id].what && REGION_TEXTS[region.id].said && MAP_REGIONS[region.id].path);
-    pay(s);
-    s.balance += 7 * unit(D);
-    s.nezlamnist = region.nezlamnist + 5;
-    s.hidnist = region.hidnist - 1;
-    assert.equal(takeRegion(s), false, 'гідності не хватает');
-    s.hidnist += 4;
-    assert.equal(s.stats.finishedAt, null);
-    assert.ok(takeRegion(s));
-    assert.equal(s.regions, n + 1);
-    close(s.balance, 7 * unit(D));
-    assert.deepEqual([s.nezlamnist, s.hidnist], [5, 3]);
-    close(force(s, D), base * B.REGION_MULT);
+    assert.ok(REGION_TEXTS[region.id].what && REGION_TEXTS[region.id].to && REGION_TEXTS[region.id].said && MAP_REGIONS[region.id].path);
+    let paid = 0;
+    B.STEPS.forEach((step, k) => {
+      const cost = goalCost(s)!;
+      paid += cost.price;
+      // Мины — только потужність, свет просит всю незламність, поезд всю гідність.
+      assert.deepEqual([cost.nezlamnist, cost.hidnist], [k === 1 ? region.nezlamnist : 0, k === 2 ? region.hidnist : 0]);
+      s.balance = (cost.price + 7) * unit(D);
+      s.nezlamnist = cost.nezlamnist! + 5;
+      s.hidnist = cost.hidnist! + 3;
+      assert.equal(s.stats.finishedAt, null);
+      for (const short of ['balance', 'nezlamnist', 'hidnist'] as const) {
+        const had = s[short];
+        if (short !== 'balance' && !cost[short]) continue;
+        s[short] = (short === 'balance' ? cost.price * unit(D) : cost[short]!) * 0.999;
+        assert.equal(takeStep(s), null, `${step.id}: не хватает ${short}`);
+        s[short] = had;
+      }
+      assert.equal(takeStep(s), step.id);
+      close(s.balance, 7 * unit(D));
+      assert.deepEqual([s.nezlamnist, s.hidnist], [5, 3]);
+      close(force(s, D), base * B.REGION_MULT ** ((k + 1) / B.STEPS.length));
+    });
+    assert.ok(Math.abs(paid - region.price) <= 1, `${region.id}: ${paid} вместо ${region.price}`);
+    assert.deepEqual([s.regions, s.step], [n + 1, 0]);
   });
   assert.equal(B.REGIONS.at(-1)!.id, 'crimea');
   assert.equal(s.stats.finishedAt, s.stats.seconds);
   assert.equal(goalCost(s), null);
   s.balance = s.nezlamnist = s.hidnist = 1e40;
-  assert.equal(takeRegion(s), false);
+  assert.equal(takeStep(s), null);
   assert.deepEqual([nextNeed(s, 'nezlamnist'), nextNeed(s, 'hidnist')], [0, 0]);
   // Очки больше ни на что не нужны, и бонусы их не предлагают.
-  s.scenes[D]!.earned = scaleTop(30) * unit(D);
+  s.scenes[D]!.earned = scaleTop(30, D) * unit(D);
   for (let i = 0; i < 30; i++) {
     makeOffer(s, D, Math.random);
     const { options } = s.scenes[D]!.offer!;
     assert.ok(!options.includes('nezlamnist') && !options.includes('hidnist'));
     takeBonus(s, D, options[0]!);
   }
+});
+
+test('очки, которые у области уже взяли, дальше считаются для следующей', () => {
+  const s = upTo(D);
+  const [one, two] = B.REGIONS;
+  assert.deepEqual([nextNeed(s, 'nezlamnist'), nextNeed(s, 'hidnist')], [one.nezlamnist, one.hidnist]);
+  pay(s);
+  takeStep(s);
+  assert.equal(nextNeed(s, 'nezlamnist'), one.nezlamnist, 'мины очков не просят');
+  pay(s);
+  takeStep(s);
+  assert.deepEqual([nextNeed(s, 'nezlamnist'), nextNeed(s, 'hidnist')], [two.nezlamnist, one.hidnist]);
 });
 
 test('гідність: волонтеры приносят, каналы и бусы едят, бодікамера и підтримка это лечат', () => {
@@ -402,7 +396,7 @@ test('у любого открытого героя в любой момент �
     const s = upTo(n);
     s.offersTaken = 10;
     for (let i = 0; i <= n; i++) {
-      s.scenes[i]!.earned = scaleTop(40) * unit(i);
+      s.scenes[i]!.earned = scaleTop(40, i) * unit(i);
       for (let run = 0; run < 40; run++) {
         s.hidnist = run * 3;
         assert.ok(makeOffer(s, i, Math.random));
@@ -470,11 +464,15 @@ test('сохранение без Патрона: прогресс и числа
   assert.deepEqual(deserialize(serialize(s, 0), 0)!.state, s);
 });
 
-test('сохранение версии 2, оно сейчас у игроков на сайте: ничего не пропало, новое с нуля', () => {
+/** Счётчики для медалей появились позже: в старых сохранениях их нет. */
+function withoutNew<T extends Partial<GameState['stats']>>({ caught, silences, beavers, bills, fields, away, still, shamed, ...stats }: T) { return stats; }
+
+test('сохранение версии 2: ничего не пропало, новое с нуля', () => {
   const fresh = third();
   fresh.nezlamnist = 41;
-  const { hidnist, shame, regions, free, still, timers, cases, levers, events, quiz, ...old } = fresh;
-  const { finishedAt, recorded, paused, ...stats } = old.stats;
+  const { hidnist, shame, regions, free, still, timers, cases, levers, events, quiz, step, season, medals, endings, ...old } = fresh;
+  const { finishedAt, recorded, paused, ...rest } = old.stats;
+  const stats = withoutNew(rest);
   const scenes = old.scenes.map(({ record, ...scene }) => scene);
   const back = deserialize(JSON.stringify({ savedAt: 0, state: { ...old, version: 2, stats, scenes } }), 0)!;
   assert.deepEqual(back.state, fresh);
@@ -487,11 +485,11 @@ test('сохранение версии 3 с картой: Міндіч вста
   now.balance = 54 * unit(D);
   now.regions = 2;
   // Так было до Міндіча: карта шла сразу за партнёрами, единицы на ней в 1000 раз меньше.
-  const { timers, cases, levers, events, quiz, ...rest } = now;
+  const { timers, cases, levers, events, quiz, step, season, medals, endings, ...rest } = now;
   const old = {
     ...rest, version: 3, view: D - 1, balance: now.balance / 1000,
     scenes: [...now.scenes.slice(0, N), { ...now.scenes[D]!, earned: now.scenes[D]!.earned / 1000 }],
-    stats: { ...now.stats, openedAt: [0, 10, 20, 30, 40, 50, 70] },
+    stats: { ...withoutNew(now.stats), openedAt: [0, 10, 20, 30, 40, 50, 70] },
   };
   const { state: s } = deserialize(JSON.stringify({ savedAt: 0, state: old }), 0)!;
   assert.deepEqual([s.scenes.length, s.view, s.regions], [D + 1, D, 2]);
@@ -504,6 +502,24 @@ test('сохранение версии 3 с картой: Міндіч вста
   tick(s, 0.1);
   assert.equal(s.scenes[N]!.seen.length, SCENES[N]!.rows.length);
   assert.deepEqual(deserialize(serialize(s, 0), 0)!.state, s);
+});
+
+test('сохранение с сайта до этого обновления: всё на месте, а шаги, медали и круги с нуля', () => {
+  const now = upTo(D);
+  Object.assign(now, { regions: 3, balance: 12 * unit(D), nezlamnist: 700, hidnist: 650 });
+  now.cases.items = [{ kind: 'dynasty', status: 'seized' }, { kind: 'midas', status: 'montage' }];
+  now.quiz.asked = ['a'];
+  const { step, season, medals, endings, ...rest } = now;
+  const { caught, ...timers } = now.timers;
+  const { flyIn, ...events } = now.events;
+  const old = { ...rest, timers, events, stats: withoutNew(now.stats) };
+  const read = (state: object) => deserialize(JSON.stringify({ savedAt: 0, state }), 0)!.state;
+  assert.deepEqual(read(old), now);
+  // Финал досмотрен, когда концовка была одна: её засчитываем, медали придут сами.
+  const done = read({ ...old, regions: B.REGIONS.length, free: true, stats: { ...withoutNew(now.stats), paused: 700 } });
+  assert.deepEqual([done.regions, done.free, done.endings], [B.REGIONS.length, true, ['pause']]);
+  assert.equal(goalCost(done), null);
+  assert.deepEqual([read({ ...old, step: 99 }).step, read({ ...old, season: 99 }).season], [B.STEPS.length - 1, B.SEASON_MULT.length - 1]);
 });
 
 test('битое сохранение не роняет игру', () => {
@@ -752,7 +768,7 @@ function untilEvent(s: GameState, id: string): void {
 test('события: до Зеленского тихо, потом раз в 2-4 минуты, одно и то же не идёт подряд', () => {
   const early = upTo(A);
   assert.deepEqual(possibleEvents(early), []);
-  assert.deepEqual(tickEvents(early, 1e4, false, Math.random), []);
+  assert.deepEqual(eventsOnly(early, 1e4, false, Math.random), []);
   assert.deepEqual(possibleEvents(third()).sort(), ['blackout', 'shashlyk']);
   const s = upTo(K);
   const starts: { at: number; id: string }[] = [];
@@ -778,7 +794,7 @@ test('пока открыта карточка, новые события жду
   const { left } = s.events.active!;
   tickEvents(s, 100, true, Math.random);
   assert.equal(s.events.active!.left, left);
-  assert.deepEqual(tickEvents(s, 100, false, Math.random), [{ what: 'gone', id: 'news' }]);
+  assert.deepEqual(eventsOnly(s, 100, false, Math.random), [{ what: 'gone', id: 'news' }]);
   assert.equal(answerEvent(s, true, Math.random), null, 'ответить уже нельзя');
 });
 
@@ -887,7 +903,7 @@ test('закрыл игру: временное прошло, плёнки и с
   answerEvent(s, true, Math.random);
   startEvent(s, 'blackout', Math.random);
   offline(s, 3600);
-  assert.deepEqual(Object.values(s.timers), [0, 0, 0, 0, 0]);
+  assert.ok(Object.values(s.timers).every((left) => left === 0));
   assert.deepEqual([s.levers.pauseIn, s.levers.law, s.events.active], [0, 0, null]);
   assert.equal(waitingTape(s)?.kind, 'dynasty');
   assert.equal(s.events.bill, B.EVENT_SECONDS);

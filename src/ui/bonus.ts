@@ -1,7 +1,7 @@
 // Попап бонуса: встаёт поверх всего. Пока игрок не выберет, кликать и покупать нельзя, автофарм идёт.
 import * as B from '../data/balance.ts';
 import { SCENES } from '../data/scenes.ts';
-import { BONUS_TAGS, bonusName, T } from '../data/texts.ts';
+import { BONUS_TAGS, bonusName, inSeason, T } from '../data/texts.ts';
 import { pointsBonus } from '../game/actions.ts';
 import { bonusSize, unit } from '../game/economy.ts';
 import { sceneAt, type BonusId, type GameState } from '../game/state.ts';
@@ -113,7 +113,7 @@ export class BonusPopup {
     // Портрет бывает мельче фигуры, тогда у него свой рот.
     this.lips.src = art(hasOwn(`${hero}_lips`) ? `${hero}_lips` : `${hero}_mouth`);
     this.mouth(false);
-    this.words.replaceChildren(...unbroken(line || T.bonusCalm));
+    this.words.replaceChildren(...unbroken(inSeason(line || T.bonusCalm, state.season)));
     this.options = sceneAt(state, index).offer!.options;
     this.cards.replaceChildren(...this.options.map((id, i) => {
       const card = h('button', {

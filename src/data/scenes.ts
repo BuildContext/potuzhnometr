@@ -3,9 +3,10 @@ import * as B from './balance.ts';
 
 /** Что делает строка прокачки. Движок знает только эти виды.
  *  point и volunteer приносят очки, bodycam и support уменьшают аппетит своей сцены к гідності,
- *  concern усиливает клик после паузы, midas, dynasty и carthage — папки Міндіча. */
+ *  concern усиливает клик после паузы, midas, dynasty и carthage — папки Міндіча,
+ *  guest зовёт другого героя: фармят сильнее оба. */
 export type RowKind =
-  'click' | 'auto' | 'crit' | 'dash' | 'offline' | 'point' | 'volunteer' | 'bodycam' | 'support' | 'concern' | Folder;
+  'click' | 'auto' | 'crit' | 'dash' | 'offline' | 'point' | 'volunteer' | 'bodycam' | 'support' | 'concern' | 'guest' | Folder;
 export type Folder = Exclude<B.FolderKind, 'himprom'>;
 /** Какие уровни папки ещё при деле, знает state.cases: часть может быть под арестом. */
 export const isFolder = (kind: RowKind): kind is Folder => kind in B.FOLDERS;
@@ -27,20 +28,26 @@ export interface Cost {
   hidnist?: number;
 }
 
+export type SceneId = keyof typeof B.SCENE_PRICE_MULT;
+
 export interface SceneDef {
   /** Он же имя трека: assets/music/<id>.m4a. Нет файла — на сцене тихо. */
-  id: keyof typeof B.SCENE_PRICE_MULT;
+  id: SceneId;
   /** Префикс картинок героя: <hero>_idle, _head, _body, _arm. */
   hero: string;
   /** Картинка в кружке и у цели, если это не сам герой. */
   portrait?: string;
   /** Другой образ героя после каждого уровня «Ривка». */
   looks?: string[];
+  /** С каждым кругом образ сдвигается: на «2-3 місяцях» он уже с бородой. */
+  ages?: boolean;
+  /** Кого можно позвать в гости строкой guest. */
+  guest?: SceneId;
+  /** Что пролетает мимо с крыльями. */
+  flies: string;
   background: string;
   /** Вместо трибуны. */
   podium?: string;
-  /** Вокруг героя гора золота и денег. */
-  riches?: boolean;
   /** Речей не произносит, поэтому у карты не выступает. */
   silent?: boolean;
   rows: RowDef[];
@@ -57,11 +64,14 @@ function folder(kind: Folder): RowDef {
   return { kind, icon: `case_${kind}`, price, eats };
 }
 
+const guest = (icon: string): RowDef => ({ kind: 'guest', icon, price: { list: [B.GUEST_PRICE] } });
+
 export const SCENES: SceneDef[] = [
   {
     // Разогрев: три строки и близкая цель.
     id: 'patron',
     hero: 'patron',
+    flies: 'fly_cheese',
     background: 'bg_patron',
     rows: [
       { kind: 'click', icon: 'item_paw', price: B.CLICK },
@@ -73,6 +83,9 @@ export const SCENES: SceneDef[] = [
   {
     id: 'arestovych',
     hero: 'arestovych',
+    looks: ['arestovych_stubble', 'arestovych_beard'],
+    ages: true,
+    flies: 'fly_jar',
     background: 'bg_1',
     rows: [
       { kind: 'click', icon: 'item_marker', price: B.CLICK },
@@ -87,6 +100,8 @@ export const SCENES: SceneDef[] = [
     id: 'zelensky',
     hero: 'zelensky',
     looks: ['zelensky_polo', 'zelensky_notsuit'],
+    guest: 'patron',
+    flies: 'fly_coffee',
     background: 'bg_2',
     rows: [
       { kind: 'click', icon: 'item_address', price: B.CLICK },
@@ -94,12 +109,15 @@ export const SCENES: SceneDef[] = [
       { kind: 'point', icon: 'item_point', price: B.POINT },
       { kind: 'crit', icon: 'item_strong', price: B.CRIT },
       { kind: 'dash', icon: 'item_look', price: B.DASH },
+      guest('patron_idle'),
     ],
     next: B.OPEN.marathon,
   },
   {
     id: 'marathon',
     hero: 'host',
+    guest: 'arestovych',
+    flies: 'fly_jar',
     background: 'bg_3',
     needsHidnist: true,
     rows: [
@@ -108,6 +126,7 @@ export const SCENES: SceneDef[] = [
       { kind: 'volunteer', icon: 'item_volunteers', price: B.VOLUNTEER },
       { kind: 'crit', icon: 'item_nocomment', price: B.CRIT },
       { kind: 'dash', icon: 'item_channel', price: B.DASH, eats: B.CHANNEL_EATS },
+      guest('chair_arestovych'),
     ],
     next: B.OPEN.tck,
   },
@@ -115,6 +134,8 @@ export const SCENES: SceneDef[] = [
     id: 'tck',
     hero: 'officer',
     looks: ['officer_duo', 'officer_police'],
+    guest: 'marathon',
+    flies: 'fly_paper',
     background: 'bg_4',
     needsHidnist: true,
     rows: [
@@ -124,12 +145,15 @@ export const SCENES: SceneDef[] = [
       { kind: 'bodycam', icon: 'item_bodycam', price: { list: [B.BODYCAM_PRICE] } },
       { kind: 'dash', icon: 'item_billboard', price: B.DASH },
       { kind: 'support', icon: 'item_support', price: { list: [B.SUPPORT_PRICE] } },
+      guest('host_idle'),
     ],
     next: B.OPEN.partners,
   },
   {
     id: 'partners',
     hero: 'diplomat',
+    guest: 'zelensky',
+    flies: 'fly_envelope',
     background: 'bg_5',
     rows: [
       { kind: 'click', icon: 'item_thanks', price: B.CLICK },
@@ -137,6 +161,7 @@ export const SCENES: SceneDef[] = [
       { kind: 'crit', icon: 'item_visit', price: B.CRIT },
       { kind: 'concern', icon: 'item_concern', price: { list: [B.CONCERN_PRICE] } },
       { kind: 'dash', icon: 'item_package', price: B.DASH },
+      guest('zelensky_idle'),
     ],
     next: B.OPEN.mindich,
   },
@@ -144,9 +169,10 @@ export const SCENES: SceneDef[] = [
     // Вместо трибуны шлагбаум, вместо речей калькулятор, вместо «Ривка» папки.
     id: 'mindich',
     hero: 'mindich',
+    guest: 'tck',
+    flies: 'fly_envelope',
     background: 'bg_6',
     podium: 'podium_barrier',
-    riches: true,
     silent: true,
     rows: [
       { kind: 'click', icon: 'item_barrier', price: B.CLICK },
@@ -155,6 +181,7 @@ export const SCENES: SceneDef[] = [
       folder('midas'),
       folder('dynasty'),
       folder('carthage'),
+      guest('bus_front'),
     ],
     next: B.OPEN.border,
   },
@@ -163,6 +190,7 @@ export const SCENES: SceneDef[] = [
     id: 'border',
     hero: 'patron',
     portrait: 'map_face',
+    flies: 'fly_melon',
     background: 'bg_7',
     rows: [
       { kind: 'click', icon: 'item_push', price: B.CLICK },

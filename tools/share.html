@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- Картинка для ссылки, 1200×630. Собирается из картинок игры. Переснять: npx vite, потом
+     google-chrome --headless --hide-scrollbars --window-size=1200,630 --virtual-time-budget=4000 --screenshot=/tmp/share.png http://localhost:5173/tools/share.html
+     magick /tmp/share.png -strip -quality 86 public/share.jpg -->
+<html lang="uk">
+  <head>
+    <meta charset="utf-8">
+    <title>Картинка для ссылки</title>
+    <style>
+      html, body { width: 1200px; height: 630px; overflow: hidden; }
+      .curtain__bg { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, #a63f2a 0 38px, #8c3120 38px 52px, #bb4d34 52px 84px, #97381f 84px 92px); }
+      .curtain__bg::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 58%, rgb(255 205 110 / .5), transparent 62%), linear-gradient(transparent 62%, rgb(43 16 8 / .5)); }
+      h1 { position: absolute; left: 0; right: 0; top: 20px; margin: 0; text-align: center; font: 101px/1 var(--display); color: #ffc34d; -webkit-text-stroke: 20px var(--ink); paint-order: stroke fill; }
+      .board { position: absolute; left: 50%; top: 143px; translate: -50%; display: flex; align-items: center; gap: 15px; padding: 9px 24px 12px; border-radius: 18px; background: var(--ink); color: #ffc34d; font: 37px/1 var(--display); white-space: nowrap; box-shadow: 0 0 0 5px #ffc34d; }
+      .board small { font: 600 27px/1 'Rubik Variable', sans-serif; color: var(--paper); }
+      .board .flap { min-width: 104px; height: 56px; font-size: 39px; color: #fff; }
+      .who { position: absolute; bottom: -160px; width: 226px; }
+      /* Стили игры ставят прибор на трибуну, здесь он стоит сам по себе. */
+      body .gauge.gauge { --d: 384px; position: absolute; inset: auto auto 6px 408px; width: 384px; height: 384px; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <div class="curtain__bg"></div>
+    <h1>ПОТУЖНОМЕТР</h1>
+    <div class="board"><small>До перемоги</small><span class="flap">2-3</span>неділі</div>
+    <script type="module">
+      import '/src/styles.css';
+      import { art } from '/src/ui/art.ts';
+      import { Gauge } from '/src/ui/gauge.ts';
+      // Слева направо: x и подъём. Задние стоят выше.
+      const crew = [['arestovych', 92, 112], ['officer', 880, 112], ['patron', -22, 0], ['zelensky', 206, 0], ['host', 764, 0], ['diplomat', 990, 0]];
+      for (const [who, x, up] of crew) {
+        const img = new Image();
+        img.className = 'who';
+        img.src = art(`${who}_idle`);
+        img.style.cssText = `left:${x}px;margin-bottom:${up}px`;
+        document.body.append(img);
+      }
+      const gauge = new Gauge();
+      gauge.wear(5);
+      document.body.append(gauge.el);
+      for (let t = 0; t < 200; t++) { gauge.set(1, true, [250, 1000], 91_000); gauge.frame(1 / 60, t / 60); }
+      await document.fonts.load('40px "Dela Gothic One"', 'ПОТУЖНОМЕТР 2-3 неділі');
+      await document.fonts.ready;
+      document.body.dataset.ready = '1';
+    </script>
+  </body>
+</html>
