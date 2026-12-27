@@ -48,6 +48,12 @@ export const withUnit = (n: number, scene: number) =>
 
 export const percent = (share: number) => `${comma(share * 100, share < 0.1 ? 1 : 0)}%`;
 
+/** Обратный отсчёт: «2:05», а в последнюю минуту «48 с». */
+export function clock(seconds: number): string {
+  const left = Math.ceil(seconds);
+  return left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : `${left}\u00a0с`;
+}
+
 export function duration(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   if (minutes < 1) return `${Math.round(seconds)} с`;

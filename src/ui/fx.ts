@@ -31,6 +31,9 @@ export class Fx {
     addEventListener('resize', fit);
   }
 
+  /** Открылась бумажка: числа не должны лететь поверх текста. */
+  clearWords(): void { this.words = []; }
+
   word(x: number, y: number, text: string, size: number, color: string, big = false): void {
     if (this.words.length > 28) this.words.shift();
     // На телефоне герой прямо над прибором: числа не должны долетать до лица.
@@ -77,15 +80,14 @@ export class Fx {
   }
 
   frame(dt: number): void {
-    if (!this.words.length && !this.bits.length) {
-      if (this.dirty) this.ctx.clearRect(0, 0, this.el.width, this.el.height);
-      this.dirty = false;
-      return;
-    }
-    this.dirty = true;
     const { ctx, ratio } = this;
+    const empty = !this.words.length && !this.bits.length;
+    if (empty && !this.dirty) return;
+    // Сначала сбросить поворот последнего числа, иначе сотрётся не весь холст.
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.el.width, this.el.height);
+    this.dirty = !empty;
+    if (empty) return;
 
     this.bits = this.bits.filter((b) => (b.age += dt) < b.life);
     for (const b of this.bits) {

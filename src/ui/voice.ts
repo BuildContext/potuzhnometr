@@ -1,9 +1,11 @@
 // Записанные реплики героев: assets/voice/<id сцены>_intro.m4a звучит, когда герой выходит к игроку,
 // _1, _2, _3… — по очереди на попапах с бонусом. Слова к ним в texts.ts, готовит записи tools/voice.sh.
+// Нет _intro — герой здоровается любой из своих реплик, каждый раз другой.
+// _talk_1, _talk_2… — куски, которые герой говорит на клики вместо бубнежа, под любую фразу.
 // Нет записи — герой бубнит, как раньше (sound.ts). Качаются в фоне по одной и только когда игра уже
 // показалась: сначала все у текущего героя, потом заставка следующего. Без звука не качается ничего.
 import { SCENES } from '../data/scenes.ts';
-import { shown } from './dom.ts';
+import { pick, shown } from './dom.ts';
 import { duck } from './music.ts';
 import { duckEffects, hushMumble, isMuted, RATE, voiceOut } from './sound.ts';
 
@@ -16,6 +18,10 @@ const LEVEL = 0.36;
 /** Запись ещё качается или звук только включается: столько мс реплика имеет смысл, потом момент упущен. */
 const PATIENCE_MS = 2500;
 const RETRY_MS = 15_000;
+/** Передышка после куска, мс. С ней при быстрых кликах герой говорит под каждую вторую фразу и не тараторит. */
+const TALK_REST_MS = 2500;
+/** Под куском музыка тише на 4 дБ, под заставкой и репликой — на 8. */
+const TALK_DUCK = 0.6;
 /** Рот переключается не чаще, с. */
 const LIP = 0.05;
 
@@ -32,13 +38,42 @@ let queue: string[] = [];
 let busy = false;
 let settled = false;
 /** Что звучит сейчас. */
-let now: (Line & { source: AudioBufferSourceNode; gain: GainNode; from: number; open: boolean }) | null = null;
+let now: (Line & { source: AudioBufferSourceNode; gain: GainNode; from: number; open: boolean; talk: boolean }) | null = null;
 /** Что прозвучит, если успеет. */
 let late: (Line & { until: number }) | null = null;
+/** Какие куски ещё не звучали в этом круге, какой был последним и когда можно следующий. */
+let bag: Clip[] = [];
+let lastTalk: Clip | null = null;
+let talkAt = 0;
+/** Чем здоровались в прошлый раз. */
+let greeted = '';
 
 const find = (scene: number, part: 'intro' | number) => clips.get(`${SCENES[scene]!.id}_${part}`);
 
-export const hasLine = (scene: number, part: 'intro' | number) => !isMuted() && !!find(scene, part);
+/** Чем герой может поздороваться: заставкой, а если её нет — любой репликой. skip — та, что ждёт на ближайшем
+ *  попапе: слышать её два раза подряд незачем. */
+function greetings(scene: number, skip: number): string[] {
+  const { id } = SCENES[scene]!;
+  if (clips.has(`${id}_intro`)) return [`${id}_intro`];
+  const own = [...clips.keys()].filter((name) => name.startsWith(`${id}_`) && !name.includes('_talk_'));
+  const rest = own.filter((name) => name !== `${id}_${skip}` && name !== greeted);
+  return rest.length ? rest : own;
+}
+
+export const canGreet = (scene: number) => !isMuted() && greetings(scene, 0).length > 0;
+
+/** Герой здоровается. Возвращает, что звучит: 'intro' или номер реплики. null — записей нет или звук выключен. */
+export function greet(scene: number, skip: number, mouth: Mouth): 'intro' | number | null {
+  const names = greetings(scene, skip);
+  // Сначала из скачанных: остальные могут и не успеть.
+  const ready = names.filter((name) => clips.get(name)!.sound);
+  const name = names.length ? pick(ready.length ? ready : names) : '';
+  const part = name.split('_').at(-1)!;
+  const said = part === 'intro' ? part : Number(part);
+  if (!said || !sayLine(scene, said, mouth)) return null;
+  greeted = name;
+  return said;
+}
 
 /** Герой говорит запись, прежняя обрывается. false — записи нет или звук выключен. */
 export function sayLine(scene: number, part: 'intro' | number, mouth: Mouth): boolean {
@@ -50,6 +85,22 @@ export function sayLine(scene: number, part: 'intro' | number, mouth: Mouth): bo
   return true;
 }
 
+/** Герой говорит на клик следующий кусок, вразнобой и без повторов в круге. Пока отдыхает — молчит.
+ *  false — кусков нет, они не скачались или звук выключен: пусть бубнит. */
+export function chatter(scene: number, mouth: Mouth): boolean {
+  const own = [...clips.values()].filter((c) => c.sound && c.name.startsWith(`${SCENES[scene]!.id}_talk_`));
+  if (!own.length || isMuted() || !voiceOut()) return false;
+  if (performance.now() < talkAt) return true;
+  if (!own.includes(bag.at(-1)!)) {
+    bag = own.sort(() => Math.random() - 0.5);
+    if (bag.at(-1) === lastTalk) bag.reverse();
+  }
+  lastTalk = bag.pop()!;
+  talkAt = performance.now() + lastTalk.sound!.duration * 1000 + TALK_REST_MS;
+  start({ clip: lastTalk, mouth }, true);
+  return true;
+}
+
 function startLate(): void {
   if (!late) return;
   const line = late;
@@ -58,8 +109,11 @@ function startLate(): void {
 }
 
 export const talking = () => !!now || !!late;
+/** Звучит целая реплика, а не кусок на клик: её слова должны стоять в облачке, пока герой не договорит. */
+export const reciting = () => !!late || (!!now && !now.talk);
 
-function start({ clip, mouth }: Line): void {
+/** talk — это кусок на клик: щелчки под ним не стихают, иначе они были бы тихими почти всё время. */
+function start({ clip, mouth }: Line, talk = false): void {
   const out = voiceOut()!;
   const c = out.context;
   hushMumble();
@@ -69,8 +123,8 @@ function start({ clip, mouth }: Line): void {
   gain.gain.value = LEVEL;
   source.connect(gain).connect(out);
   source.start();
-  makeRoom(clip.sound!.duration);
-  const line = { clip, mouth, source, gain, from: c.currentTime, open: false };
+  if (talk) duck(clip.sound!.duration, TALK_DUCK); else makeRoom(clip.sound!.duration);
+  const line = { clip, mouth, source, gain, from: c.currentTime, open: false, talk };
   source.onended = () => { if (now === line) { now = null; mouth(false); } };
   now = line;
 }
@@ -125,13 +179,12 @@ function lipsOf(sound: AudioBuffer): boolean[] {
   });
 }
 
-/** Герой на сцене сменился: его записи — первыми в очереди. */
-export function cast(scene: number): void {
+/** Герой на сцене сменился: его записи — первыми в очереди, за ними приветствие следующего. */
+export function cast(scene: number, skip: number): void {
   cut();
-  const id = SCENES[scene]!.id;
-  const own = [...clips.keys()].filter((name) => name.startsWith(`${id}_`)).sort();
-  const next = SCENES[scene + 1];
-  queue = [`${id}_intro`, ...own, ...(next ? [`${next.id}_intro`] : [])];
+  const own = [...clips.keys()].filter((name) => name.startsWith(`${SCENES[scene]!.id}_`)).sort();
+  const hello = (at: number, next: number) => (SCENES[at] ? greetings(at, next).sort(() => Math.random() - 0.5).slice(0, 1) : []);
+  queue = [...hello(scene, skip), ...own, ...hello(scene + 1, 1)];
   void fetchNext();
 }
 

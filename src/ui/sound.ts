@@ -143,6 +143,25 @@ export const SOUNDS = {
   flap(c: BaseAudioContext, d: AudioNode) {
     hiss(c, d, 0, 0.025, 0.12, 1900, 3);
   },
+  /** Кнопка диктофона и шорох ленты. */
+  tape(c: BaseAudioContext, d: AudioNode) {
+    hiss(c, d, 0, 0.03, 0.5, 2100, 2);
+    tone(c, d, { freq: 190, to: 95, at: 0.01, len: 0.07, gain: 0.5 });
+    hiss(c, d, 0.09, 0.55, 0.1, 5200, 0.6);
+    tone(c, d, { freq: 980, at: 0.2, len: 0.09, gain: 0.1, type: 'square' });
+  },
+  event(c: BaseAudioContext, d: AudioNode) {
+    [0, 5].forEach((n, i) => tone(c, d, { freq: 587 * semitone(n), at: i * 0.13, len: 0.26, gain: 0.24, type: 'triangle' }));
+  },
+  /** Свет погас: гул падает и замолкает. */
+  dark(c: BaseAudioContext, d: AudioNode) {
+    tone(c, d, { freq: 150, to: 38, len: 0.75, gain: 0.55, type: 'sawtooth' });
+    hiss(c, d, 0, 0.05, 0.4, 1200);
+  },
+  /** Надворі щось шарудить. */
+  cardboard(c: BaseAudioContext, d: AudioNode) {
+    for (let i = 0; i < 9; i++) hiss(c, d, i * 0.09 + Math.random() * 0.04, 0.09, 0.2, 900 + Math.random() * 900, 0.8);
+  },
   curtain(c: BaseAudioContext, d: AudioNode) {
     hiss(c, d, 0, 0.7, 0.2, 700, 0.7);
     for (let i = 0; i < 16; i++) hiss(c, d, 0.5 + i * 0.05, 0.05, 0.08 + i * 0.012, 420, 1.2);
@@ -181,14 +200,24 @@ interface Timbre {
   speed: number;
   /** Хрипотца 0-1. */
   rasp: number;
+  /** Женский голос: во сколько раз его резонансы выше мужских. Одной высоты мало, без них выходит мужской фальцет. */
+  tract?: number;
   /** Лает, а не бубнит. За раз не больше стольких «гав». */
   barks?: number;
+  /** Не говорит вовсе: пищит калькулятор или гудит телефон. За раз не больше стольких сигналов. */
+  beeps?: number;
 }
 
 const TIMBRES: Record<string, Timbre> = {
   patron: { pitch: 390, swing: 3, speed: 4.4, rasp: 0, barks: 3 },
   arestovych: { pitch: 98, swing: 2, speed: 5.2, rasp: 0.08 },
   zelensky: { pitch: 124, swing: 4.5, speed: 7, rasp: 0.6 },
+  host: { pitch: 224, swing: 5, speed: 6.4, rasp: 0, tract: 1.18 },
+  officer: { pitch: 84, swing: 1.5, speed: 6, rasp: 0.75 },
+  diplomat: { pitch: 112, swing: 3, speed: 4.6, rasp: 0.05 },
+  // Калькулятор, а после отъезда хозяина длинные гудки.
+  mindich: { pitch: 1250, swing: 9, speed: 7.5, rasp: 0, beeps: 5 },
+  mindich_gone: { pitch: 425, swing: 0, speed: 1.6, rasp: 0, beeps: 2 },
 };
 
 const VOWELS: [number, number][] = [[730, 1090], [570, 840], [440, 1700], [330, 900], [640, 1300]];
@@ -235,6 +264,12 @@ export function mumble(c: BaseAudioContext, dest: AudioNode, hero: string, sylla
     }
     return syllables * step;
   }
+  if (v.beeps) {
+    for (let i = 0; i < syllables; i++) {
+      tone(c, dest, { freq: v.pitch * semitone((Math.random() - 0.5) * v.swing), at: 0.02 + i * step, len: step * 0.62, gain: 0.3, type: v.swing ? 'square' : 'sine' });
+    }
+    return syllables * step;
+  }
   let t = c.currentTime + 0.02;
   for (let i = 0; i < syllables; i++) {
     const len = step * (0.7 + Math.random() * 0.45);
@@ -261,7 +296,13 @@ export function mumble(c: BaseAudioContext, dest: AudioNode, hero: string, sylla
       growl.start(t);
       growl.stop(t + len);
     }
-    for (const [f, q, g] of [[f1, 6, 0.55], [f2, 9, 0.3]] as const) {
+    // У высокого голоса обертоны редкие: резонансы шире, иначе слог то свистит, то пропадает. Плюс мягкий низ,
+    // третий резонанс и немного дыхания: по ним и слышно, что говорит женщина.
+    const bands: [number, number, number][] = v.tract
+      ? [[f1 * v.tract, 2.6, f1 / 2000], [f2 * v.tract, 6, 0.24], [2700 * v.tract, 7, 0.16], [freq, 1.6, 0.05]]
+      : [[f1, 6, 0.55], [f2, 9, 0.3]];
+    if (v.tract) hiss(c, env, t - c.currentTime, len, 0.035, 4200, 0.9);
+    for (const [f, q, g] of bands) {
       const band = c.createBiquadFilter();
       band.type = 'bandpass';
       band.frequency.value = f * (0.95 + Math.random() * 0.1);
@@ -293,7 +334,7 @@ export function playVoice(event: VoiceEvent, hero: string, text: string, mouth: 
   const urgent = event !== 'phrase';
   if (!urgent && now < voiceFreeAt) return false;
   const v = TIMBRES[hero] ?? TIMBRES.arestovych!;
-  const syllables = Math.min(v.barks ?? 8, Math.max(2, Math.min(event === 'crit' ? 3 : 8, Math.round(text.length / 5))));
+  const syllables = Math.min(v.barks ?? v.beeps ?? 8, Math.max(2, Math.min(event === 'crit' ? 3 : 8, Math.round(text.length / 5))));
   const seconds = syllables / v.speed;
   if (ctx && !muted && ctx.state === 'running' && now >= voiceFreeAt - 250) {
     const level = ctx.createGain();

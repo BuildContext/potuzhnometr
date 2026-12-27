@@ -2,18 +2,19 @@
 import * as B from '../data/balance.ts';
 import { SCENES } from '../data/scenes.ts';
 import { BONUS_TAGS, bonusName, T } from '../data/texts.ts';
-import { nezlamnistBonus } from '../game/actions.ts';
+import { pointsBonus } from '../game/actions.ts';
 import { bonusSize, unit } from '../game/economy.ts';
 import { sceneAt, type BonusId, type GameState } from '../game/state.ts';
-import { art } from './art.ts';
-import { h, replay, setText } from './dom.ts';
-import { plural, withUnit } from './format.ts';
+import { art, hasOwn } from './art.ts';
+import { h, replay, setText, unbroken } from './dom.ts';
+import { plural, short, withUnit } from './format.ts';
 
 function effect(state: GameState, index: number, id: BonusId): string {
   switch (id) {
     case 'more': return `+${B.BONUS_MORE * 100}% до сили кліку`;
     case 'quote': return `+${Math.round(bonusSize(B.BONUS_QUOTE, index) * 100)}% до автофарму`;
-    case 'nezlamnist': return `+${nezlamnistBonus(index)} незламності`;
+    case 'record': return `+${Math.round(bonusSize(B.BONUS_RECORD, index) * 100)}% до сили кліку, −${B.BONUS_RECORD_COST * 100}% гідності`;
+    case 'nezlamnist': case 'hidnist': return `+${short(pointsBonus(state, index, id))} ${T.lacksOf[id]}`;
     case 'tranche': return `+${withUnit((sceneAt(state, index).offer?.tranche ?? 0) / unit(index), index)}`;
     case 'rush': return `Кліки ×${B.BONUS_RUSH_MULT} на ${bonusSize(B.BONUS_RUSH_SECONDS, index)} с`;
     case 'sale': {
@@ -102,16 +103,17 @@ export class BonusPopup {
 
   /** Рот на портрете, в такт записи. */
   mouth(open: boolean): void {
-    this.lips.style.visibility = open ? 'visible' : 'hidden';
+    // Не visibility: видимый рот внутри спрятанного попапа ловил бы клики по прибору.
+    this.lips.style.opacity = open ? '1' : '0';
   }
 
-  /** line — что герой при этом говорит. */
-  show(state: GameState, index: number, line = ''): void {
-    const { hero } = SCENES[index]!;
+  /** hero — кто сейчас у трибуны, line — что он при этом говорит. */
+  show(state: GameState, index: number, hero: string, line = ''): void {
     this.face.src = art(`${hero}_idle`);
-    this.lips.src = art(`${hero}_mouth`);
+    // Портрет бывает мельче фигуры, тогда у него свой рот.
+    this.lips.src = art(hasOwn(`${hero}_lips`) ? `${hero}_lips` : `${hero}_mouth`);
     this.mouth(false);
-    setText(this.words, line || T.bonusCalm);
+    this.words.replaceChildren(...unbroken(line || T.bonusCalm));
     this.options = sceneAt(state, index).offer!.options;
     this.cards.replaceChildren(...this.options.map((id, i) => {
       const card = h('button', {

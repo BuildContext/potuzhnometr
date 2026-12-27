@@ -3,15 +3,25 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import * as B from '../src/data/balance.ts';
-import { SCENES } from '../src/data/scenes.ts';
-import { bonusName, isPromise, SCENE_TEXTS, UNITS } from '../src/data/texts.ts';
+import { CASES, HIMPROM_CARD, LEVER_CARDS, PETTY_CARDS, TAPES, type Card } from '../src/data/cards.ts';
+import { MAP_REGIONS } from '../src/data/map.ts';
+import { QUESTIONS } from '../src/data/quotes.ts';
+import { isFolder, SCENES, type RowKind } from '../src/data/scenes.ts';
+import { bonusName, EVENT_TEXTS, isPromise, NEWS, REGION_TEXTS, SCENE_TEXTS, UNITS } from '../src/data/texts.ts';
 import {
-  buy, click, makeOffer, offline, openingSummary, openNext, reveal, takeBonus, tick,
+  buy, click, makeOffer, offline, openingSummary, openNext, reveal, takeBonus, takeRegion, tick,
 } from '../src/game/actions.ts';
 import {
-  autoIncome, autoRate, canOpenNext, force, legacyLevels, needle, pendingBonuses, price, scaleRange,
-  scaleTop, unit,
+  answerHimprom, answerPetty, callMontage, canPassLaw, canPause, giveToNabu, hidnistShare, passLaw, pullPause, repealLaw,
+  waitingTape,
+} from '../src/game/cases.ts';
+import {
+  autoIncome, autoRate, bonusSize, canOpenNext, canReachGoal, FOLDER_SCENE, foldersEat, force, goalCost, hidnistRate,
+  isMap, legacyLevels, needle, nextNeed, pendingBonuses, price, scaleRange, scaleTop, soften, unit,
 } from '../src/game/economy.ts';
+import {
+  answerEvent, answerQuiz, pickQuestion, possibleEvents, quizWaits, startEvent, tickEvents,
+} from '../src/game/events.ts';
 import { deserialize, serialize } from '../src/game/save.ts';
 import { newGame, type BonusId, type GameState } from '../src/game/state.ts';
 import { power, short, withUnit } from '../src/ui/format.ts';
@@ -19,35 +29,52 @@ import { power, short, withUnit } from '../src/ui/format.ts';
 const row = (scene: number, kind: string) => SCENES[scene]!.rows.find((r) => r.kind === kind)!;
 const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(b)), `${a} ≠ ${b}`);
 
-/** Номера сцен: Патрон, Арестович, Зеленский. */
-const [P, A, Z] = [0, 1, 2];
+const IDS = ['patron', 'arestovych', 'zelensky', 'marathon', 'tck', 'partners', 'mindich', 'border'] as const;
+/** Номера сцен: Патрон, Арестович, Зеленский, телемарафон, ТЦК, партнёры, Міндіч, карта. */
+const [P, A, Z, M, K, W, N, D] = IDS.map((_, i) => i) as [number, number, number, number, number, number, number, number];
+const ALL = SCENES.map((_, i) => i);
+const count = <T>(list: T[], item: T) => list.filter((x) => x === item).length;
 
-/** Игра, где Патрон пройден и открыт Арестович. */
-function second(): GameState {
+/** Что куплено у пройденных героев. */
+const BOUGHT: Partial<Record<RowKind, number>>[] = [{ click: 6, auto: 4, crit: 1 }, { click: 10, auto: 5, dash: 1 }];
+
+/** Игра, где открыта сцена n и ни одной дальше. Открывается честно, за полную цену. */
+function upTo(n: number): GameState {
   const s = newGame();
-  s.scenes[P]!.levels = { click: 6, auto: 4, crit: 1 };
-  s.balance = B.OPEN_ARESTOVYCH;
-  assert.ok(openNext(s));
+  for (let i = 0; i < n; i++) {
+    s.scenes[i]!.levels = { ...(BOUGHT[i] ?? { click: 10, auto: 5 }) };
+    pay(s);
+    assert.ok(openNext(s), `сцена ${i + 1} открывается`);
+  }
   return s;
 }
 
-/** Игра, где уже открыт Зеленский. */
-function third(): GameState {
-  const s = second();
-  s.scenes[A]!.levels = { click: 10, auto: 5, dash: 1 };
-  s.balance = B.OPEN_ZELENSKY * unit(A);
-  assert.ok(openNext(s));
-  return s;
+/** Ровно столько всего, сколько просит ближайшая цель. */
+function pay(s: GameState): void {
+  const cost = goalCost(s)!;
+  s.balance = cost.price * unit(s.scenes.length - 1);
+  s.nezlamnist = Math.max(s.nezlamnist, cost.nezlamnist ?? 0);
+  s.hidnist = Math.max(s.hidnist, cost.hidnist ?? 0);
 }
 
-test('порядок сцен: разогрев с Патроном, потом Арестович и Зеленский', () => {
-  assert.deepEqual(SCENES.map((s) => s.id), ['patron', 'arestovych', 'zelensky']);
+const third = () => upTo(Z);
+
+test('порядок сцен: разогрев с Патроном, в конце карта', () => {
+  assert.deepEqual(SCENES.map((s) => s.id), [...IDS]);
+  assert.deepEqual(ALL.filter(isMap), [D], 'карта одна и последняя');
+  assert.equal(FOLDER_SCENE, N);
+  assert.equal(SCENE_TEXTS.length, SCENES.length);
+  assert.ok(UNITS.length >= SCENES.length);
   // У каждой сцены есть тексты на все строки, единица и множитель цен.
   SCENES.forEach((scene, i) => {
-    for (const { kind } of scene.rows) assert.ok(SCENE_TEXTS[i]!.rows[kind]?.said.length, `${scene.id}: ${kind}`);
-    assert.ok(UNITS[i] && B.SCENE_PRICE_MULT[i]);
+    const texts = SCENE_TEXTS[i]!;
+    for (const { kind } of scene.rows) assert.ok(texts.rows[kind]?.said.length, `${scene.id}: ${kind}`);
+    assert.equal(count(scene.rows.map((r) => r.kind), 'click'), 1);
+    assert.ok(UNITS[i] && B.SCENE_PRICE_MULT[scene.id]);
+    assert.ok(texts.phrases.length >= (isMap(i) ? 8 : 20) && texts.crit.length && texts.hello && texts.onBonus.length, scene.id);
+    assert.ok(isMap(i) || scene.silent || texts.onMap, `${scene.id}: есть что сказать у карты`);
+    assert.ok(!scene.silent || !texts.onMap, `${scene.id}: у карты молчит`);
   });
-  assert.ok(SCENE_TEXTS.length > SCENES.length, 'у последней цели есть имя');
 });
 
 test('клик даёт 1, прокачка прибавляет к базе, ривок умножает на 3', () => {
@@ -127,6 +154,7 @@ test('бонусы: сначала по 2, потом по 3, без повто�
       assert.ok(options.some((id) => keep.includes(id)));
       assert.ok(options.some((id) => !keep.includes(id)));
       if (i === 0) assert.ok(!options.includes('nezlamnist'));
+      assert.ok(!options.includes('hidnist') && !options.includes('record'), 'до телемарафона про гідність молчат');
       if (!s.scenes[i]!.levels.auto) assert.ok(!options.includes('quote'));
       takeBonus(s, i, options[0]!);
     }
@@ -155,7 +183,8 @@ test('транш в начале даёт не больше набранного
 });
 
 test('бонусы: «Ще потужніше» общий, остальные у каждого героя называются по-своему', () => {
-  const names = SCENES.flatMap((_, i) => (['quote', 'nezlamnist', 'tranche', 'rush', 'sale'] as const).map((id) => bonusName(i, id)));
+  const names = SCENES.flatMap((_, i) => [...(['quote', 'nezlamnist', 'tranche', 'rush', 'sale'] as const), ...(i < M ? [] : ['record', 'hidnist'] as const)]
+    .map((id) => bonusName(i, id)));
   assert.ok(names.every(Boolean), 'пустых названий нет');
   assert.equal(new Set(names).size, names.length, 'названия не повторяются');
   SCENES.forEach((_, i) => assert.equal(bonusName(i, 'more'), 'Ще потужніше'));
@@ -175,6 +204,9 @@ test('чем дальше герой, тем бонусы немного бол�
     assert.ok(takeBonus(s, i, id));
     return { s, scene: s.scenes[i]!, was };
   };
+  for (const size of [B.BONUS_QUOTE, B.BONUS_RUSH_SECONDS, B.BONUS_SALE_BUYS, B.BONUS_TRANCHE_SHARE, B.BONUS_NEZLAMNIST_SHARE, B.BONUS_HIDNIST_SHARE, B.BONUS_RECORD]) {
+    for (const i of ALL.slice(1)) assert.ok(bonusSize(size, i) > bonusSize(size, i - 1));
+  }
   const all = [P, A, Z];
   assert.deepEqual(all.map((i) => take(i, 'rush').scene.rush), [25, 30, 35]);
   assert.deepEqual(all.map((i) => take(i, 'sale').scene.sale), [4, 5, 6]);
@@ -190,8 +222,15 @@ test('чем дальше герой, тем бонусы немного бол�
 });
 
 test('у каждой записи есть слова, и у каждых слов запись', () => {
-  const files = readdirSync(new URL('../assets/voice/', import.meta.url)).filter((f) => f.endsWith('.m4a')).sort();
-  const wanted = SCENES.flatMap(({ id }, i) => ['intro', ...SCENE_TEXTS[i]!.onBonus.map((_, n) => n + 1)].map((part) => `${id}_${part}.m4a`)).sort();
+  const all = readdirSync(new URL('../assets/voice/', import.meta.url)).filter((f) => f.endsWith('.m4a')).sort();
+  // Куски на клики звучат под любую фразу, своих слов у них нет.
+  const files = all.filter((f) => !f.includes('_talk_'));
+  assert.deepEqual(all.filter((f) => f.includes('_talk_')), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `partners_talk_${n}.m4a`));
+  // Герой либо озвучен целиком, либо пока только бубнит.
+  const voiced = SCENES.filter(({ id }) => files.some((f) => f.startsWith(`${id}_`)));
+  assert.deepEqual(voiced.map(({ id }) => id), ['patron', 'arestovych', 'zelensky', 'marathon', 'tck', 'partners']);
+  // У телемарафона и ТЦК своей заставки нет: на входе звучит любая из реплик.
+  const wanted = voiced.flatMap(({ id }) => [...(['marathon', 'tck'].includes(id) ? [] : ['intro']), ...SCENE_TEXTS[SCENES.findIndex((x) => x.id === id)]!.onBonus.map((_, n) => n + 1)].map((part) => `${id}_${part}.m4a`)).sort();
   assert.deepEqual(files, wanted);
   assert.ok(isPromise('Потерпите 2-3 недели, максимум 5.') && isPromise('Ще 2-3 неділі.'));
 });
@@ -199,9 +238,9 @@ test('у каждой записи есть слова, и у каждых сл�
 test('переход: баланс 0, новый герой с нуля, старый фармит и даёт спадок', () => {
   const s = newGame();
   s.scenes[P]!.levels = { click: 10, auto: 5, crit: 1 };
-  s.balance = B.OPEN_ARESTOVYCH - 1;
+  s.balance = B.OPEN.arestovych.price - 1;
   assert.equal(canOpenNext(s), false);
-  s.balance = B.OPEN_ARESTOVYCH + 500;
+  s.balance = B.OPEN.arestovych.price + 500;
   const farm = autoIncome(s, P);
   const seen = openingSummary(s);
   assert.ok(openNext(s));
@@ -240,11 +279,140 @@ test('на старой сцене можно докупать новыми де
   }
 });
 
-test('телемарафон пока не открывается, сколько ни накопи', () => {
-  const s = third();
-  s.balance = 1e18;
+test('цели просят очки, но не забирают их: без незламності ТЦК не откроется', () => {
+  const s = upTo(M);
+  s.balance = 1e30;
+  s.nezlamnist = B.OPEN.tck.nezlamnist - 1;
   assert.equal(openNext(s), false);
-  assert.equal(s.scenes.length, 3);
+  s.nezlamnist = B.OPEN.tck.nezlamnist;
+  assert.ok(openNext(s));
+  assert.equal(s.balance, 0);
+  assert.equal(s.nezlamnist, B.OPEN.tck.nezlamnist);
+  // Партнёрам нужны оба вида очков.
+  s.balance = 1e30;
+  s.nezlamnist = 1e6;
+  assert.equal(canReachGoal(s), false);
+  s.hidnist = B.OPEN.partners.hidnist;
+  assert.ok(openNext(s));
+});
+
+test('карта: области по порядку, платят тремя видами очков, сдача остаётся', () => {
+  const s = upTo(D);
+  s.scenes[D]!.levels = { click: 3 };
+  assert.equal(openNext(s), false, 'за картой сцен нет');
+  B.REGIONS.forEach((region, n) => {
+    const base = force(s, D);
+    assert.ok(REGION_TEXTS[region.id].what && REGION_TEXTS[region.id].said && MAP_REGIONS[region.id].path);
+    pay(s);
+    s.balance += 7 * unit(D);
+    s.nezlamnist = region.nezlamnist + 5;
+    s.hidnist = region.hidnist - 1;
+    assert.equal(takeRegion(s), false, 'гідності не хватает');
+    s.hidnist += 4;
+    assert.equal(s.stats.finishedAt, null);
+    assert.ok(takeRegion(s));
+    assert.equal(s.regions, n + 1);
+    close(s.balance, 7 * unit(D));
+    assert.deepEqual([s.nezlamnist, s.hidnist], [5, 3]);
+    close(force(s, D), base * B.REGION_MULT);
+  });
+  assert.equal(B.REGIONS.at(-1)!.id, 'crimea');
+  assert.equal(s.stats.finishedAt, s.stats.seconds);
+  assert.equal(goalCost(s), null);
+  s.balance = s.nezlamnist = s.hidnist = 1e40;
+  assert.equal(takeRegion(s), false);
+  assert.deepEqual([nextNeed(s, 'nezlamnist'), nextNeed(s, 'hidnist')], [0, 0]);
+  // Очки больше ни на что не нужны, и бонусы их не предлагают.
+  s.scenes[D]!.earned = scaleTop(30) * unit(D);
+  for (let i = 0; i < 30; i++) {
+    makeOffer(s, D, Math.random);
+    const { options } = s.scenes[D]!.offer!;
+    assert.ok(!options.includes('nezlamnist') && !options.includes('hidnist'));
+    takeBonus(s, D, options[0]!);
+  }
+});
+
+test('гідність: волонтеры приносят, каналы и бусы едят, бодікамера и підтримка это лечат', () => {
+  const s = upTo(K);
+  s.hidnist = 100;
+  s.scenes[M]!.levels = { volunteer: 10 };
+  close(hidnistRate(s), 0.5);
+  s.scenes[M]!.levels.dash = 2;
+  close(hidnistRate(s), 0.5 - 2 * B.CHANNEL_EATS);
+  s.scenes[K]!.levels = { auto: 10 };
+  close(hidnistRate(s), 0.3 - 10 * B.BUS_EATS);
+  s.scenes[K]!.levels.bodycam = 1;
+  close(hidnistRate(s), 0.3 - 5 * B.BUS_EATS);
+  s.scenes[K]!.levels.support = 1;
+  close(hidnistRate(s), 0.3);
+  tick(s, 10);
+  close(s.hidnist, 103);
+});
+
+test('гідність съели: марафон и ТЦК работают на 30%, остальные как прежде, потом всё возвращается', () => {
+  const s = upTo(W);
+  s.scenes[K]!.levels = { click: 4, auto: 10 };
+  s.hidnist = 1;
+  const before = ALL.slice(0, W + 1).map((i) => force(s, i));
+  tick(s, 60);
+  assert.equal(s.hidnist, 0);
+  assert.ok(s.shame);
+  before.forEach((f, i) => close(force(s, i), i === M || i === K ? f * B.SHAME_SHARE : f));
+  s.scenes[K]!.levels.support = 1;
+  s.scenes[M]!.levels.volunteer = 20;
+  tick(s, 5);
+  assert.ok(s.shame, 'пока гідності меньше десяти, стыдно');
+  tick(s, 6);
+  assert.equal(s.shame, false);
+});
+
+test('глибоке занепокоєння: 5 секунд тишины, и следующий клик ×10, но только один', () => {
+  const s = upTo(W);
+  const plain = click(s, () => 1).gain;
+  tick(s, 60);
+  close(click(s, () => 1).gain, plain);
+  s.scenes[W]!.levels.concern = 1;
+  tick(s, B.CONCERN_WAIT - 0.1);
+  const early = click(s, () => 1);
+  assert.equal(early.concern, false);
+  tick(s, B.CONCERN_WAIT);
+  const loud = click(s, () => 1);
+  assert.ok(loud.concern);
+  close(loud.gain, early.gain * B.CONCERN_MULT);
+  close(click(s, () => 1).gain, early.gain);
+  // Под попапом тишина не считается: там кликать нельзя.
+  tick(s, 60, true);
+  assert.equal(click(s, () => 1).concern, false);
+});
+
+test('рекорд: клик сильнее навсегда, но десятая часть гідності уходит', () => {
+  const s = upTo(K);
+  s.scenes[K]!.earned = 100 * unit(K);
+  s.hidnist = 200;
+  makeOffer(s, K, Math.random);
+  s.scenes[K]!.offer!.options = ['record'];
+  const before = force(s, K);
+  assert.ok(takeBonus(s, K, 'record'));
+  close(force(s, K), before * B.SHIFT_MULT * (1 + bonusSize(B.BONUS_RECORD, K)));
+  close(s.hidnist, 180);
+});
+
+test('у любого открытого героя в любой момент все варианты названы и есть чем помочь', () => {
+  for (let n = 0; n < SCENES.length; n++) {
+    const s = upTo(n);
+    s.offersTaken = 10;
+    for (let i = 0; i <= n; i++) {
+      s.scenes[i]!.earned = scaleTop(40) * unit(i);
+      for (let run = 0; run < 40; run++) {
+        s.hidnist = run * 3;
+        assert.ok(makeOffer(s, i, Math.random));
+        const { options } = s.scenes[i]!.offer!;
+        assert.equal(new Set(options).size, 3);
+        options.forEach((id) => assert.ok(bonusName(i, id), `${SCENES[i]!.id}: ${id}`));
+        s.scenes[i]!.offer = null;
+      }
+    }
+  }
 });
 
 test('строка проявляется на половине цены и больше не прячется', () => {
@@ -302,6 +470,42 @@ test('сохранение без Патрона: прогресс и числа
   assert.deepEqual(deserialize(serialize(s, 0), 0)!.state, s);
 });
 
+test('сохранение версии 2, оно сейчас у игроков на сайте: ничего не пропало, новое с нуля', () => {
+  const fresh = third();
+  fresh.nezlamnist = 41;
+  const { hidnist, shame, regions, free, still, timers, cases, levers, events, quiz, ...old } = fresh;
+  const { finishedAt, recorded, paused, ...stats } = old.stats;
+  const scenes = old.scenes.map(({ record, ...scene }) => scene);
+  const back = deserialize(JSON.stringify({ savedAt: 0, state: { ...old, version: 2, stats, scenes } }), 0)!;
+  assert.deepEqual(back.state, fresh);
+});
+
+test('сохранение версии 3 с картой: Міндіч встаёт перед ней, числа на экране те же', () => {
+  const now = upTo(D);
+  now.scenes[D]!.levels = { click: 4 };
+  now.scenes[D]!.earned = 700 * unit(D);
+  now.balance = 54 * unit(D);
+  now.regions = 2;
+  // Так было до Міндіча: карта шла сразу за партнёрами, единицы на ней в 1000 раз меньше.
+  const { timers, cases, levers, events, quiz, ...rest } = now;
+  const old = {
+    ...rest, version: 3, view: D - 1, balance: now.balance / 1000,
+    scenes: [...now.scenes.slice(0, N), { ...now.scenes[D]!, earned: now.scenes[D]!.earned / 1000 }],
+    stats: { ...now.stats, openedAt: [0, 10, 20, 30, 40, 50, 70] },
+  };
+  const { state: s } = deserialize(JSON.stringify({ savedAt: 0, state: old }), 0)!;
+  assert.deepEqual([s.scenes.length, s.view, s.regions], [D + 1, D, 2]);
+  close(s.balance / unit(D), 54);
+  close(s.scenes[D]!.earned / unit(D), 700);
+  assert.deepEqual(s.scenes[D]!.levels, { click: 4 });
+  assert.deepEqual(s.stats.openedAt, [0, 10, 20, 30, 40, 50, 70, 70]);
+  // Папки не куплены, но их можно купить: всё уже проявлено.
+  assert.deepEqual([s.scenes[N]!.levels, s.cases.items], [{}, []]);
+  tick(s, 0.1);
+  assert.equal(s.scenes[N]!.seen.length, SCENES[N]!.rows.length);
+  assert.deepEqual(deserialize(serialize(s, 0), 0)!.state, s);
+});
+
 test('битое сохранение не роняет игру', () => {
   for (const bad of [null, '', '{', '[]', '{}', 'null', '{"state":{"version":99}}', '{"state":{"version":1,"scenes":[]}}']) {
     assert.equal(deserialize(bad, 0), null);
@@ -350,4 +554,368 @@ test('под попапом автофарм и незламність идут,
   tick(s, 4);
   close(s.balance, income * 8);
   assert.equal(s.scenes[Z]!.rush, 6);
+});
+
+/* ---------- Міндіч: папки, плёнки, рычаги ---------- */
+
+/** Сцена Міндіча с большим запасом потужності и волонтерами на все папки. */
+function atMindich(volunteers = 200): GameState {
+  const s = upTo(N);
+  s.scenes[M]!.levels = { volunteer: volunteers };
+  s.balance = 1e40;
+  s.hidnist = 1000;
+  return s;
+}
+const wait = (s: GameState, seconds: number) => { for (let t = 0; t < seconds; t++) tick(s, 1); };
+
+test('папки: сила растёт только у Міндіча, гідність утекает, у каждого уровня своя плёнка', () => {
+  const s = atMindich();
+  const [mine, other, rate] = [force(s, N), force(s, W), hidnistRate(s)];
+  assert.equal(foldersEat(s), 0);
+  assert.ok(buy(s, N, row(N, 'midas')) && buy(s, N, row(N, 'dynasty')) && buy(s, N, row(N, 'carthage')));
+  const { midas, dynasty, carthage } = B.FOLDERS;
+  // Каждый купленный уровень ещё и прибавляет всем остальным 1% спадку.
+  close(force(s, N) / mine, midas.mult * dynasty.mult * carthage.mult);
+  assert.ok(force(s, W) / other < 1.03);
+  close(foldersEat(s), midas.eats + dynasty.eats + carthage.eats);
+  close(hidnistRate(s), rate - foldersEat(s));
+  assert.deepEqual(s.cases.items.map(({ kind, status }) => `${kind} ${status}`), ['midas quiet', 'dynasty quiet', 'carthage quiet']);
+  for (const kind of ['midas', 'dynasty', 'carthage'] as const) {
+    while (buy(s, N, row(N, kind)));
+    assert.equal(s.scenes[N]!.levels[kind], TAPES[kind].length);
+  }
+});
+
+test('предохранитель: папки не съедают больше 40% того, что приносят волонтеры', () => {
+  const s = atMindich(20);
+  s.scenes[K]!.levels = {};
+  for (const kind of ['midas', 'dynasty', 'carthage'] as const) while (buy(s, N, row(N, kind)));
+  for (const item of s.cases.items) item.status = 'montage';
+  const brings = 20 * B.VOLUNTEER_HIDNIST_PER_SEC;
+  close(foldersEat(s), brings * B.FOLDERS_CAP);
+  close(hidnistRate(s), brings * (1 - B.FOLDERS_CAP));
+  s.scenes[M]!.levels = {};
+  assert.equal(foldersEat(s), 0, 'нет волонтеров — нечего и есть');
+});
+
+test('плёнки: первая через 4 минуты, дальше раз в 2,5, в том порядке, в каком брали папки', () => {
+  const s = atMindich();
+  wait(s, 600);
+  assert.equal(s.cases.tapes, 0, 'без папок писать нечего');
+  buy(s, N, row(N, 'dynasty'));
+  buy(s, N, row(N, 'midas'));
+  wait(s, B.TAPE_FIRST - 1);
+  assert.equal(waitingTape(s), undefined);
+  wait(s, 1);
+  assert.equal(waitingTape(s)?.kind, 'dynasty');
+  wait(s, B.TAPE_EVERY);
+  assert.deepEqual(s.cases.items.map(({ status }) => status), ['tape', 'tape']);
+  assert.equal(s.cases.tapes, 2);
+  wait(s, 1000);
+  assert.equal(s.cases.tapes, 2, 'больше писать нечего');
+  assert.ok(s.stats.recorded > 0);
+});
+
+test('плёнка: НАБУ забирает папку и даёт гідність, «монтаж» ест вдвое, а сдать потом можно уже без награды', () => {
+  const s = atMindich();
+  const clean = force(s, N);
+  buy(s, N, row(N, 'dynasty'));
+  buy(s, N, row(N, 'dynasty'));
+  const [one, two] = s.cases.items as [typeof s.cases.items[0], typeof s.cases.items[0]];
+  assert.equal(giveToNabu(s, one), 0, 'пока тихо, сдавать нечего');
+  assert.equal(callMontage(one), false);
+  wait(s, B.TAPE_FIRST + B.TAPE_EVERY);
+  const eats = foldersEat(s);
+  const before = s.hidnist;
+  const reward = giveToNabu(s, one);
+  assert.equal(reward, Math.round(B.OPEN.border.hidnist * B.TAPE_REWARD));
+  close(s.hidnist, before + reward);
+  close(foldersEat(s), eats / 2);
+  close(force(s, N), clean * B.FOLDERS.dynasty.mult);
+  assert.ok(callMontage(two));
+  close(foldersEat(s), eats);
+  close(force(s, N), clean * B.FOLDERS.dynasty.mult);
+  assert.equal(giveToNabu(s, two), 0);
+  assert.equal(two.status, 'seized');
+  close(force(s, N), clean);
+  assert.equal(foldersEat(s), 0);
+  assert.equal(giveToNabu(s, two), 0, 'второй раз не заберут');
+});
+
+test('«Хімпром» стучится после третьего уровня даха: деньги сразу за четверть гідності или гідність за отказ', () => {
+  for (const agree of [true, false]) {
+    const s = atMindich();
+    assert.equal(answerHimprom(s, true), false);
+    while (buy(s, N, row(N, 'carthage')));
+    assert.equal(s.cases.himprom, 'offer');
+    const before = { force: force(s, N), hidnist: s.hidnist };
+    assert.ok(answerHimprom(s, agree));
+    assert.equal(answerHimprom(s, agree), false, 'спрашивают один раз');
+    close(force(s, N), before.force * (agree ? B.HIMPROM.mult : 1));
+    close(s.hidnist, agree ? before.hidnist * (1 - B.HIMPROM.cost) : before.hidnist + hidnistShare(s, B.HIMPROM.reward));
+    assert.equal(s.cases.items.some(({ kind }) => kind === 'himprom'), agree);
+    wait(s, B.HIMPROM.seconds + 1);
+    close(force(s, N), before.force);
+  }
+});
+
+test('мелкие папки: первая через 4 минуты, следующая через 6 после ответа, всего пять', () => {
+  const s = atMindich();
+  wait(s, B.PETTY.first - 1);
+  assert.equal(s.cases.petty, null);
+  wait(s, 1);
+  assert.equal(s.cases.petty, 'eggs');
+  wait(s, 1000);
+  assert.equal(s.cases.petty, 'eggs', 'ждёт ответа сколько нужно');
+  s.minute = 100;
+  const before = { balance: s.balance = 0, hidnist: s.hidnist };
+  close(answerPetty(s, true), 100 * B.PETTY.minutes);
+  close(s.balance, before.balance + 300);
+  close(s.hidnist, before.hidnist * (1 - B.PETTY.cost));
+  assert.equal(answerPetty(s, true), 0, 'вторых денег нет');
+  for (const id of B.PETTY_IDS.slice(1)) {
+    wait(s, B.PETTY.every);
+    assert.equal(s.cases.petty, id);
+    const had = s.hidnist;
+    assert.equal(answerPetty(s, false), 0);
+    close(s.hidnist, had + hidnistShare(s, B.PETTY.reward));
+  }
+  wait(s, 5000);
+  assert.equal(s.cases.petty, null);
+});
+
+test('Конституція на паузі: всё ×1,5 на 3 минуты, гідність стоит, потом перезарядка 15 минут', () => {
+  const early = third();
+  assert.equal(pullPause(early), false, 'до Міндіча рычагов нет');
+  const s = atMindich();
+  buy(s, N, row(N, 'dynasty'));
+  const before = force(s, Z);
+  assert.ok(pullPause(s));
+  close(force(s, Z), before * B.PAUSE.mult);
+  assert.equal(hidnistRate(s), 0);
+  const hidnist = s.hidnist;
+  wait(s, B.PAUSE.seconds - 1);
+  assert.equal(s.hidnist, hidnist);
+  wait(s, 1);
+  close(force(s, Z), before);
+  assert.equal(canPause(s), false);
+  wait(s, B.PAUSE.cooldown - 1);
+  assert.equal(canPause(s), false);
+  wait(s, 1);
+  assert.ok(canPause(s));
+  assert.equal(s.stats.paused, B.PAUSE.seconds);
+});
+
+test('закон: плёнки не выходят, партнёры стоят, картонки едят, а после отмены всё выходит разом', () => {
+  const s = atMindich();
+  for (let i = 0; i < 3; i++) buy(s, N, row(N, 'dynasty'));
+  assert.equal(passLaw(s), false, 'до первой плёнки голосовать не за что');
+  wait(s, B.TAPE_FIRST);
+  assert.equal(s.cases.tapes, 1);
+  const [rate, income] = [hidnistRate(s), autoIncome(s, W)];
+  assert.ok(income > 0 && passLaw(s));
+  close(hidnistRate(s), rate - B.LAW.eats);
+  assert.equal(autoIncome(s, W), 0);
+  wait(s, B.TAPE_EVERY * 2);
+  assert.deepEqual([s.cases.tapes, s.cases.heldBack], [1, 2]);
+  assert.equal(repealLaw(s), 2);
+  assert.deepEqual([s.cases.tapes, s.cases.heldBack], [3, 0]);
+  close(autoIncome(s, W), income);
+  assert.equal(canPassLaw(s), false, 'второй раз не проголосуют');
+});
+
+test('закон сам отменяется через 9 минут, и папок без плёнок после него не остаётся', () => {
+  const s = atMindich();
+  for (let i = 0; i < 5; i++) buy(s, N, row(N, 'dynasty'));
+  wait(s, B.TAPE_FIRST);
+  passLaw(s);
+  wait(s, B.LAW.seconds);
+  assert.equal(s.levers.law, 0);
+  assert.equal(s.cases.tapes, 1 + Math.floor(B.LAW.seconds / B.TAPE_EVERY));
+  wait(s, 1000);
+  assert.ok(s.cases.items.every(({ status }) => status === 'tape'));
+});
+
+/* ---------- события и викторина ---------- */
+
+/** Проматывает время до события с этим именем. */
+function untilEvent(s: GameState, id: string): void {
+  let seed = 0;
+  const random = () => (seed = (seed + 0.37) % 1);
+  for (let t = 0; t < 40_000; t++) {
+    tick(s, 1);
+    if (tickEvents(s, 1, false, random).some((news) => news.what === 'start' && news.id === id)) return;
+  }
+  assert.fail(`${id} так и не случилось`);
+}
+
+test('события: до Зеленского тихо, потом раз в 2-4 минуты, одно и то же не идёт подряд', () => {
+  const early = upTo(A);
+  assert.deepEqual(possibleEvents(early), []);
+  assert.deepEqual(tickEvents(early, 1e4, false, Math.random), []);
+  assert.deepEqual(possibleEvents(third()).sort(), ['blackout', 'shashlyk']);
+  const s = upTo(K);
+  const starts: { at: number; id: string }[] = [];
+  for (let t = 0; t < 20_000; t++) {
+    tick(s, 1);
+    for (const news of tickEvents(s, 1, false, Math.random)) if (news.what === 'start') starts.push({ at: t, id: news.id });
+  }
+  assert.deepEqual(new Set(starts.map(({ id }) => id)), new Set(['news', 'blackout', 'shashlyk', 'beaver', 'silence']));
+  starts.slice(1).forEach(({ at, id }, i) => {
+    const gap = at - starts[i]!.at;
+    assert.ok(gap >= B.EVENT_EVERY[0] && gap <= B.EVENT_EVERY[1] + B.EVENT_SECONDS + 2, `${gap} с`);
+    assert.notEqual(id, starts[i]!.id);
+  });
+  const silent = starts.filter(({ id }) => id === 'silence').map(({ at }) => at);
+  silent.slice(1).forEach((at, i) => assert.ok(at - silent[i]! >= B.SILENCE.every));
+});
+
+test('пока открыта карточка, новые события ждут', () => {
+  const s = upTo(K);
+  for (let t = 0; t < 2000; t++) assert.deepEqual(tickEvents(s, 1, true, Math.random), []);
+  assert.equal(s.events.active, null);
+  untilEvent(s, 'news');
+  const { left } = s.events.active!;
+  tickEvents(s, 100, true, Math.random);
+  assert.equal(s.events.active!.left, left);
+  assert.deepEqual(tickEvents(s, 100, false, Math.random), [{ what: 'gone', id: 'news' }]);
+  assert.equal(answerEvent(s, true, Math.random), null, 'ответить уже нельзя');
+});
+
+test('одна новость, два заголовка: доход ×2 за гідність или гідність без дохода', () => {
+  for (const victory of [true, false]) {
+    const s = upTo(K);
+    untilEvent(s, 'news');
+    s.hidnist = 100;
+    const before = force(s, K);
+    const { hidnist } = answerEvent(s, victory, Math.random)!;
+    close(s.hidnist, 100 + hidnist!);
+    close(hidnist!, victory ? -100 * B.NEWS.cost : Math.round(nextNeed(s, 'hidnist') * B.NEWS.reward));
+    close(force(s, K), before * (victory ? B.NEWS.mult : 1));
+    for (let t = 0; t <= B.NEWS.seconds; t++) tickEvents(s, 1, true, Math.random);
+    close(force(s, K), before);
+  }
+});
+
+test('свет: автофарм вдвое слабее минуту, пункты смягчают, потом прибавка незламності', () => {
+  const s = upTo(K);
+  const bright = autoIncome(s, M);
+  assert.ok(bright > 0);
+  startEvent(s, 'blackout', Math.random);
+  close(autoIncome(s, M), bright * (1 - B.BLACKOUT.loss));
+  s.scenes[Z]!.levels.point = 50;
+  close(soften(s), 0.5);
+  assert.ok(autoIncome(s, M) > bright * 0.74);
+  const before = s.nezlamnist;
+  const news = Array.from({ length: B.BLACKOUT.seconds + 1 }, () => tickEvents(s, 1, true, Math.random)).flat();
+  assert.deepEqual(news, [{ what: 'light', points: s.nezlamnist - before }]);
+  assert.ok(s.nezlamnist > before);
+});
+
+test('шашлики: ×3 на минуту, через 10 минут счёт не больше пятой части баланса', () => {
+  const s = upTo(K);
+  startEvent(s, 'shashlyk', Math.random);
+  const before = force(s, K);
+  assert.deepEqual(answerEvent(s, true, Math.random), {});
+  close(force(s, K), before * B.SHASHLYK.mult);
+  assert.ok(!possibleEvents(s).includes('shashlyk'), 'пока не заплатил, второй раз не зовут');
+  s.balance = 1000;
+  s.minute = 1e9;
+  const news = Array.from({ length: B.SHASHLYK.billIn + 1 }, () => tickEvents(s, 1, true, Math.random)).flat();
+  assert.deepEqual(news, [{ what: 'bill', amount: 1000 * B.SHASHLYK.billMax }]);
+  close(s.balance, 800);
+  close(force(s, K), before);
+  startEvent(s, 'shashlyk', Math.random);
+  answerEvent(s, false, Math.random);
+  assert.deepEqual([s.events.bill, s.timers.shashlyk], [null, 0]);
+});
+
+test('бобер всегда о чём-то договаривается', () => {
+  for (const [roll, gift] of [[0, 'money'], [0.5, 'nezlamnist'], [0.9, 'hidnist']] as const) {
+    const s = upTo(K);
+    s.minute = 5000;
+    startEvent(s, 'beaver', Math.random);
+    const got = answerEvent(s, true, () => roll)!;
+    assert.deepEqual(Object.keys(got), [gift]);
+    assert.ok(got[gift]! > 0);
+  }
+});
+
+test('хвилина мовчання: промолчал — гідність, кликнул — ничего, но и штрафа нет', () => {
+  for (const quiet of [true, false]) {
+    const s = upTo(K);
+    s.hidnist = 50;
+    startEvent(s, 'silence', Math.random);
+    assert.equal(answerEvent(s, true, Math.random), null, 'спрашивать тут нечего');
+    if (!quiet) click(s, () => 1);
+    const news = Array.from({ length: B.SILENCE.seconds }, () => tickEvents(s, 1, false, Math.random)).flat();
+    const points = Math.round(nextNeed(s, 'hidnist') * B.SILENCE.reward);
+    assert.deepEqual(news, quiet ? [{ what: 'silence', points }] : [{ what: 'gone', id: 'silence' }]);
+    close(s.hidnist, quiet ? 50 + points : 50);
+  }
+});
+
+test('«Було чи вигадали?»: раз в 4 минуты, без повторов, за верный ответ гідність', () => {
+  assert.equal(quizWaits(third()), false);
+  const s = upTo(M);
+  const asked: string[] = [];
+  while (asked.length < QUESTIONS.length) {
+    assert.equal(pickQuestion(s, Math.random), null, 'ещё рано');
+    for (let t = 0; t < B.QUIZ.every; t++) tickEvents(s, 1, false, Math.random);
+    s.events.active = null;
+    const question = pickQuestion(s, Math.random)!;
+    const right = asked.length % 2 === 0;
+    const before = s.hidnist;
+    const points = answerQuiz(s, question, right === !!question.source);
+    assert.equal(points > 0, right);
+    close(s.hidnist, before + points);
+    asked.push(question.id);
+  }
+  assert.equal(new Set(asked).size, QUESTIONS.length);
+  assert.equal(s.quiz.right, Math.ceil(QUESTIONS.length / 2));
+  tickEvents(s, 1e5, false, Math.random);
+  assert.equal(quizWaits(s), false, 'вопросы кончились');
+});
+
+test('закрыл игру: временное прошло, плёнки и счёт за беседку дождались', () => {
+  const s = atMindich();
+  for (let i = 0; i < 2; i++) buy(s, N, row(N, 'dynasty'));
+  wait(s, B.TAPE_FIRST);
+  pullPause(s);
+  passLaw(s);
+  startEvent(s, 'shashlyk', Math.random);
+  answerEvent(s, true, Math.random);
+  startEvent(s, 'blackout', Math.random);
+  offline(s, 3600);
+  assert.deepEqual(Object.values(s.timers), [0, 0, 0, 0, 0]);
+  assert.deepEqual([s.levers.pauseIn, s.levers.law, s.events.active], [0, 0, null]);
+  assert.equal(waitingTape(s)?.kind, 'dynasty');
+  assert.equal(s.events.bill, B.EVENT_SECONDS);
+});
+
+/* ---------- факты ---------- */
+
+test('у каждой карточки с фактом есть источник, дата и статус', () => {
+  const cards: Card[] = [...Object.values(TAPES).flat(), ...Object.values(PETTY_CARDS), ...Object.values(LEVER_CARDS), HIMPROM_CARD];
+  for (const { title, text, source } of cards) {
+    assert.ok(title && text, title);
+    assert.ok(new URL(source.url).protocol === 'https:' && source.name && /20\d\d$/.test(source.date), title);
+  }
+  for (const { status } of Object.values(CASES)) assert.ok(status.includes('За версією слідства'), status);
+  // Плёнок столько же, сколько уровней у папки.
+  for (const { kind, price: cost } of SCENES[N]!.rows) {
+    if (isFolder(kind)) assert.equal(TAPES[kind].length, (cost as { max: number }).max, kind);
+  }
+  assert.equal(TAPES.himprom.length, 1);
+});
+
+test('вопросы викторины: у правды источник, выдумки помечены, поровну и без повторов', () => {
+  const real = QUESTIONS.filter(({ source }) => source);
+  const fake = QUESTIONS.filter(({ source }) => !source);
+  assert.equal(new Set(QUESTIONS.map(({ id }) => id)).size, QUESTIONS.length);
+  assert.equal(new Set(QUESTIONS.map(({ text }) => text)).size, QUESTIONS.length);
+  assert.ok(Math.abs(real.length - fake.length) <= 4, `${real.length} и ${fake.length}`);
+  for (const { id, about, source } of real) assert.ok(about && source!.url.startsWith('https://') && source!.name && source!.date, id);
+  for (const { id, about } of fake) assert.ok(id.startsWith('x-') && !about, id);
+  assert.ok(NEWS.length >= 8 && Object.values(EVENT_TEXTS).every(({ title }) => title));
 });

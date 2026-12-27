@@ -1,6 +1,7 @@
 // Сохранение: JSON с номером версии. Сам localStorage трогает только src/ui.
-import { UNIT_STEP } from '../data/balance.ts';
+import { REGIONS, UNIT_STEP } from '../data/balance.ts';
 import { SCENES } from '../data/scenes.ts';
+import { FOLDER_SCENE } from './economy.ts';
 import { newGame, newScene, SAVE_VERSION, type GameState } from './state.ts';
 
 export const SAVE_KEY = 'potuzhnometr.save';
@@ -16,27 +17,40 @@ export const serialize = (state: GameState, now: number): string =>
 const num = (value: unknown, fallback = 0) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
 
-/** Версия 1 начиналась с Арестовича. Теперь перед ним Патрон: его сцена считается пройденной.
- *  Единица Арестовича стала в 1000 раз больше, поэтому числа растут во столько же, а на экране они прежние. */
-function addWarmUp(old: GameState): GameState {
+/** Между сценами появилась новая, с номером at. Кто её уже прошёл, для того она пройдена.
+ *  Единицы сцен после неё стали в 1000 раз больше, поэтому числа растут во столько же, а на экране они прежние. */
+function insertScene(old: GameState, at: number): GameState {
+  if (old.scenes.length <= at) return old;
   const grow = (value: unknown) => num(value) * UNIT_STEP;
+  const view = num(old.view);
+  const openedAt = old.stats?.openedAt ?? [0];
   return {
     ...old,
-    version: 2,
     balance: grow(old.balance),
     minute: grow(old.minute),
-    view: num(old.view) + 1,
+    view: view >= at ? view + 1 : view,
     scenes: [
-      { ...newScene(), earned: SCENES[0]!.next.price },
-      ...old.scenes.map((scene) => ({
+      ...old.scenes.slice(0, at),
+      { ...newScene(), earned: SCENES[at]!.next!.price * UNIT_STEP ** at },
+      ...old.scenes.slice(at).map((scene) => ({
         ...scene,
         earned: grow(scene.earned),
         offer: scene.offer ? { ...scene.offer, tranche: grow(scene.offer.tranche) } : null,
       })),
     ],
-    stats: { ...old.stats, openedAt: [0, ...(old.stats?.openedAt ?? [0])] },
+    stats: { ...old.stats, openedAt: [...openedAt.slice(0, at), openedAt[at] ?? 0, ...openedAt.slice(at)] },
   };
 }
+
+/** Что изменилось с каждой версией. Поля, которых раньше не было, берутся из новой игры. */
+const UPGRADES: Record<number, (old: GameState) => GameState> = {
+  // Игра начиналась с Арестовича, теперь перед ним Патрон.
+  1: (old) => insertScene(old, 0),
+  // Появились гідність и карта: пройденное не меняется.
+  2: (old) => old,
+  // Перед картой вышел Міндіч.
+  3: (old) => insertScene(old, FOLDER_SCENE),
+};
 
 /** Читает сохранение. Битое или чужое возвращает null: тогда игра начнётся с нуля. */
 export function deserialize(json: string | null, now: number):
@@ -46,7 +60,11 @@ export function deserialize(json: string | null, now: number):
     const file = JSON.parse(json) as SaveFile;
     let raw = file.state;
     if (!Array.isArray(raw?.scenes) || !raw.scenes.length) return null;
-    if (raw.version === 1) raw = addWarmUp(raw);
+    for (let version = raw.version; version < SAVE_VERSION; version++) {
+      const upgrade = UPGRADES[version];
+      if (!upgrade) return null;
+      raw = { ...upgrade(raw), version: version + 1 };
+    }
     if (raw.version !== SAVE_VERSION) return null;
     const fresh = newGame();
     const scenes = raw.scenes.slice(0, SCENES.length).map((scene) => ({
@@ -60,9 +78,16 @@ export function deserialize(json: string | null, now: number):
       ...raw,
       balance: num(raw.balance),
       nezlamnist: num(raw.nezlamnist),
+      hidnist: num(raw.hidnist),
+      regions: Math.min(num(raw.regions), REGIONS.length),
       scenes,
       view: Math.min(num(raw.view), scenes.length - 1),
       minute: num(raw.minute),
+      timers: { ...fresh.timers, ...raw.timers },
+      cases: { ...fresh.cases, ...raw.cases },
+      levers: { ...fresh.levers, ...raw.levers },
+      events: { ...fresh.events, ...raw.events, active: null },
+      quiz: { ...fresh.quiz, ...raw.quiz },
       stats: { ...fresh.stats, ...raw.stats },
     };
     return { state, away: Math.max(0, (now - num(file.savedAt, now)) / 1000) };

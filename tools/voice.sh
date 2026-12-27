@@ -3,6 +3,8 @@
 #   tools/voice.sh            все реплики, как сейчас в игре
 #   tools/voice.sh <имя>      одна, например zelensky_2
 # intro звучит при входе к герою, 1, 2, 3… — по очереди на попапах с бонусом. Сколько файлов положишь, столько и будет.
+# talk_1, talk_2… — вместо бубнежа на клики. Есть у партнёров, их режет tools/partners.sh.
+# Без intro герой здоровается любой из своих реплик: так у телемарафона и ТЦК.
 # Громкость у всех одна, −16 LUFS. У Зеленского она скачет ещё и внутри фразы, до 9 дБ между словами, и слышен зал:
 # его реплики сначала чистятся от шума, а тихие слова поднимаются. Обрезаются только края, порядок слов не трогаем.
 set -euo pipefail
@@ -21,11 +23,14 @@ ride() {
     printf "volume=\x27pow(10,(%s)/20)\x27:eval=frame", e }'
 }
 
+# Другой голос: <во сколько раз выше тембр и тон>. Длина и интонация остаются.
+mask() { awk -v k="$1" 'BEGIN { printf "asetrate=%d,aresample=48000,rubberband=tempo=%.5f", 48000 * k, 1 / k }'; }
+
 loudness() { ffmpeg -hide_banner -nostats -i "$1" -af ebur128 -f null - 2>&1 | awk '/I:/ {v=$2} END {print v}'; }
 
 make() {
   local name=$1 raw work clean was gain pass
-  raw=$(ls assets/raw/voice/"$name".* | head -1); work=$(mktemp -t voice).wav
+  raw=$(ls assets/raw/voice/"$name".* | head -1); work=$(mktemp -t voice.XXXXXX).wav
   case $name in
     # После «року» в записи обрывок следующего слова.
     zelensky_intro) clean="afftdn=nr=12:nf=-40,atrim=0.1:3.07,asetpts=N/SR/TB,$soft" ;;
@@ -35,6 +40,10 @@ make() {
     # «Дуже» вчетверо громче, чем «результат».
     zelensky_3) clean="afftdn=nr=12:nf=-36,$(ride "0:0 0.24:0 0.34:4 0.84:5 0.96:8"),$soft" ;;
     zelensky_*) clean="afftdn=nr=12:nf=-42,$soft" ;;
+    # Исходники сделаны клоном голоса реальных людей. Узнавать их в публичной игре не должны, поэтому тембр сдвинут:
+    # по замеру до исходника теперь так же далеко, как между разными людьми. Без сдвига эти записи не ставить.
+    marathon_*) clean="$quiet,areverse,$quiet,areverse,$(mask 1.22)" ;;
+    tck_*) clean="$quiet,areverse,$quiet,areverse,$(mask 0.82)" ;;
     *) clean="$quiet,areverse,$quiet,areverse" ;;
   esac
   ffmpeg -hide_banner -v error -y -i "$raw" -vn -af "aresample=48000,aformat=channel_layouts=mono,highpass=f=85,$clean" -c:a pcm_f32le "$work"

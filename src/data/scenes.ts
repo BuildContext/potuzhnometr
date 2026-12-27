@@ -1,10 +1,14 @@
 // Сцена — это данные. Новая сцена добавляется сюда, движок не меняется.
-import {
-  AUTO, CLICK, CRIT, DASH, OFFLINE_PRICES, OPEN_ARESTOVYCH, OPEN_MARATHON, OPEN_ZELENSKY, POINT,
-} from './balance.ts';
+import * as B from './balance.ts';
 
-/** Что делает строка прокачки. Движок знает только эти виды. */
-export type RowKind = 'click' | 'auto' | 'crit' | 'dash' | 'offline' | 'point';
+/** Что делает строка прокачки. Движок знает только эти виды.
+ *  point и volunteer приносят очки, bodycam и support уменьшают аппетит своей сцены к гідності,
+ *  concern усиливает клик после паузы, midas, dynasty и carthage — папки Міндіча. */
+export type RowKind =
+  'click' | 'auto' | 'crit' | 'dash' | 'offline' | 'point' | 'volunteer' | 'bodycam' | 'support' | 'concern' | Folder;
+export type Folder = Exclude<B.FolderKind, 'himprom'>;
+/** Какие уровни папки ещё при деле, знает state.cases: часть может быть под арестом. */
+export const isFolder = (kind: RowKind): kind is Folder => kind in B.FOLDERS;
 
 export interface RowDef {
   kind: RowKind;
@@ -12,23 +16,45 @@ export interface RowDef {
   icon: string;
   /** Либо база и рост, либо готовый список цен по уровням. */
   price: { base: number; growth: number; max?: number } | { list: number[] };
+  /** Сколько гідності в секунду съедает каждый уровень. */
+  eats?: number;
+}
+
+/** Чего стоит цель. Незламність и гідність нужны не каждой. */
+export interface Cost {
+  price: number;
+  nezlamnist?: number;
+  hidnist?: number;
 }
 
 export interface SceneDef {
   /** Он же имя трека: assets/music/<id>.m4a. Нет файла — на сцене тихо. */
-  id: string;
+  id: keyof typeof B.SCENE_PRICE_MULT;
   /** Префикс картинок героя: <hero>_idle, _head, _body, _arm. */
   hero: string;
+  /** Картинка в кружке и у цели, если это не сам герой. */
+  portrait?: string;
   /** Другой образ героя после каждого уровня «Ривка». */
   looks?: string[];
   background: string;
+  /** Вместо трибуны. */
+  podium?: string;
+  /** Вокруг героя гора золота и денег. */
+  riches?: boolean;
+  /** Речей не произносит, поэтому у карты не выступает. */
+  silent?: boolean;
   rows: RowDef[];
-  next: {
-    /** Цена в единицах этой сцены. */
-    price: number;
-    /** Сцена уже есть в игре. Пока false, цель видна, но купить её нельзя. */
-    ready: boolean;
-  };
+  /** Без гідності сцена работает на треть. */
+  needsHidnist?: boolean;
+  /** Сколько стоит открыть следующую сцену, price в единицах этой. null — карта: вместо сцены области. */
+  next: Cost | null;
+}
+
+export const portrait = (scene: SceneDef) => scene.portrait ?? `${scene.hero}_idle`;
+
+function folder(kind: Folder): RowDef {
+  const { price, eats } = B.FOLDERS[kind];
+  return { kind, icon: `case_${kind}`, price, eats };
 }
 
 export const SCENES: SceneDef[] = [
@@ -38,24 +64,24 @@ export const SCENES: SceneDef[] = [
     hero: 'patron',
     background: 'bg_patron',
     rows: [
-      { kind: 'click', icon: 'item_paw', price: CLICK },
-      { kind: 'auto', icon: 'item_nose', price: AUTO },
-      { kind: 'crit', icon: 'item_bark', price: CRIT },
+      { kind: 'click', icon: 'item_paw', price: B.CLICK },
+      { kind: 'auto', icon: 'item_nose', price: B.AUTO },
+      { kind: 'crit', icon: 'item_bark', price: B.CRIT },
     ],
-    next: { price: OPEN_ARESTOVYCH, ready: true },
+    next: B.OPEN.arestovych,
   },
   {
     id: 'arestovych',
     hero: 'arestovych',
     background: 'bg_1',
     rows: [
-      { kind: 'click', icon: 'item_marker', price: CLICK },
-      { kind: 'auto', icon: 'item_stream', price: AUTO },
-      { kind: 'crit', icon: 'item_voice', price: CRIT },
-      { kind: 'offline', icon: 'item_stream247', price: { list: OFFLINE_PRICES } },
-      { kind: 'dash', icon: 'item_horizon', price: DASH },
+      { kind: 'click', icon: 'item_marker', price: B.CLICK },
+      { kind: 'auto', icon: 'item_stream', price: B.AUTO },
+      { kind: 'crit', icon: 'item_voice', price: B.CRIT },
+      { kind: 'offline', icon: 'item_stream247', price: { list: B.OFFLINE_PRICES } },
+      { kind: 'dash', icon: 'item_horizon', price: B.DASH },
     ],
-    next: { price: OPEN_ZELENSKY, ready: true },
+    next: B.OPEN.zelensky,
   },
   {
     id: 'zelensky',
@@ -63,12 +89,86 @@ export const SCENES: SceneDef[] = [
     looks: ['zelensky_polo', 'zelensky_notsuit'],
     background: 'bg_2',
     rows: [
-      { kind: 'click', icon: 'item_address', price: CLICK },
-      { kind: 'auto', icon: 'item_video', price: AUTO },
-      { kind: 'point', icon: 'item_point', price: POINT },
-      { kind: 'crit', icon: 'item_strong', price: CRIT },
-      { kind: 'dash', icon: 'item_look', price: DASH },
+      { kind: 'click', icon: 'item_address', price: B.CLICK },
+      { kind: 'auto', icon: 'item_video', price: B.AUTO },
+      { kind: 'point', icon: 'item_point', price: B.POINT },
+      { kind: 'crit', icon: 'item_strong', price: B.CRIT },
+      { kind: 'dash', icon: 'item_look', price: B.DASH },
     ],
-    next: { price: OPEN_MARATHON, ready: false },
+    next: B.OPEN.marathon,
+  },
+  {
+    id: 'marathon',
+    hero: 'host',
+    background: 'bg_3',
+    needsHidnist: true,
+    rows: [
+      { kind: 'click', icon: 'item_news', price: B.CLICK },
+      { kind: 'auto', icon: 'item_chairs', price: B.AUTO },
+      { kind: 'volunteer', icon: 'item_volunteers', price: B.VOLUNTEER },
+      { kind: 'crit', icon: 'item_nocomment', price: B.CRIT },
+      { kind: 'dash', icon: 'item_channel', price: B.DASH, eats: B.CHANNEL_EATS },
+    ],
+    next: B.OPEN.tck,
+  },
+  {
+    id: 'tck',
+    hero: 'officer',
+    looks: ['officer_duo', 'officer_police'],
+    background: 'bg_4',
+    needsHidnist: true,
+    rows: [
+      { kind: 'click', icon: 'item_notice', price: B.CLICK },
+      { kind: 'auto', icon: 'item_bus', price: B.AUTO, eats: B.BUS_EATS },
+      { kind: 'crit', icon: 'item_plan', price: B.CRIT },
+      { kind: 'bodycam', icon: 'item_bodycam', price: { list: [B.BODYCAM_PRICE] } },
+      { kind: 'dash', icon: 'item_billboard', price: B.DASH },
+      { kind: 'support', icon: 'item_support', price: { list: [B.SUPPORT_PRICE] } },
+    ],
+    next: B.OPEN.partners,
+  },
+  {
+    id: 'partners',
+    hero: 'diplomat',
+    background: 'bg_5',
+    rows: [
+      { kind: 'click', icon: 'item_thanks', price: B.CLICK },
+      { kind: 'auto', icon: 'item_tranche', price: B.AUTO },
+      { kind: 'crit', icon: 'item_visit', price: B.CRIT },
+      { kind: 'concern', icon: 'item_concern', price: { list: [B.CONCERN_PRICE] } },
+      { kind: 'dash', icon: 'item_package', price: B.DASH },
+    ],
+    next: B.OPEN.mindich,
+  },
+  {
+    // Вместо трибуны шлагбаум, вместо речей калькулятор, вместо «Ривка» папки.
+    id: 'mindich',
+    hero: 'mindich',
+    background: 'bg_6',
+    podium: 'podium_barrier',
+    riches: true,
+    silent: true,
+    rows: [
+      { kind: 'click', icon: 'item_barrier', price: B.CLICK },
+      { kind: 'auto', icon: 'item_percent', price: B.AUTO },
+      { kind: 'crit', icon: 'item_cash', price: B.CRIT },
+      folder('midas'),
+      folder('dynasty'),
+      folder('carthage'),
+    ],
+    next: B.OPEN.border,
+  },
+  {
+    // Карта: за трибуной по очереди все, кого открыли, вместо «Ривка» области.
+    id: 'border',
+    hero: 'patron',
+    portrait: 'map_face',
+    background: 'bg_7',
+    rows: [
+      { kind: 'click', icon: 'item_push', price: B.CLICK },
+      { kind: 'auto', icon: 'item_tractors', price: B.AUTO },
+      { kind: 'crit', icon: 'item_bavovna', price: B.CRIT },
+    ],
+    next: null,
   },
 ];

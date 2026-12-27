@@ -3,8 +3,10 @@
 /** Единица каждой следующей сцены в 1000 раз больше прошлой. */
 export const UNIT_STEP = 1000;
 
-/** Множитель цен. Первый — разогрев с Патроном, дальше сцены 1-7 плана. */
-export const SCENE_PRICE_MULT = [1, 1, 1.5, 2.2, 3.2, 4.5, 6, 8];
+/** Множитель цен прокачки. У Патрона разогрев, дальше как в плане. */
+export const SCENE_PRICE_MULT = {
+  patron: 1, arestovych: 1, zelensky: 1.5, marathon: 2.2, tck: 3.2, partners: 4.5, mindich: 6, border: 8,
+};
 
 /** Четыре строки прокачки, общие для всех сцен. Цены — в единицах сцены.
  *  В плане клик 15 × 1,5 и ривок 1500. Дешёвый первый клик приближает первый попап,
@@ -30,6 +32,79 @@ export const OFFLINE_MAX_HOURS = 8;
 export const POINT = { base: 150, growth: 1.28 };
 export const POINT_NEZLAMNIST_PER_SEC = 0.05;
 
+/** Гідність: приносят волонтеры, едят новые каналы марафону и бусы ТЦК. */
+export const VOLUNTEER = { base: 150, growth: 1.25 };
+export const VOLUNTEER_HIDNIST_PER_SEC = 0.05;
+export const CHANNEL_EATS = 0.1;
+export const BUS_EATS = 0.02;
+/** «Бодікамера» оставляет половину аппетита ТЦК, «Соціальна підтримка» — ничего. */
+export const BODYCAM_PRICE = 3000;
+export const BODYCAM_LEAVES = 0.5;
+export const SUPPORT_PRICE = 9000;
+/** Гідність съели до нуля: телемарафон и ТЦК работают на треть, пока её не станет 10. */
+export const SHAME_SHARE = 0.3;
+export const SHAME_ENDS_AT = 10;
+
+/** «Глибоке занепокоєння»: не кликал столько секунд — следующий клик во столько раз сильнее. */
+export const CONCERN_PRICE = 2000;
+export const CONCERN_WAIT = 5;
+export const CONCERN_MULT = 10;
+
+/** Папки Міндіча вместо «Ривка». Сила растёт, гідність утекает, и у каждого уровня потом своя плёнка. */
+export const FOLDERS = {
+  /** «Мідас»: шлагбаум. */
+  midas: { price: { base: 300, growth: 4, max: 3 }, mult: 1.05, eats: 0.1 },
+  /** Кооператив «Династія»: Р1-Р4 и Р0. */
+  dynasty: { price: { base: 500, growth: 3, max: 5 }, mult: 1.25, eats: 0.2 },
+  /** «Карфаген»: дах для кол-центрів. */
+  carthage: { price: { base: 4000, growth: 2.5, max: 3 }, mult: 1.2, eats: 0.2 },
+  /** «Хімпром» не покупают: он приходит сам после третьего уровня даха. */
+  himprom: { mult: 1, eats: 0.1 },
+} as const;
+export type FolderKind = keyof typeof FOLDERS;
+/** Предохранитель: все папки вместе едят не больше такой доли того, что приносят волонтеры. Без него тупик. */
+export const FOLDERS_CAP = 0.4;
+/** «Це монтаж»: папка остаётся, но ест вдвое больше. */
+export const MONTAGE_EATS = 2;
+/** Первая плёнка через 4 минуты после первой папки, дальше по одной раз в 2,5 минуты. */
+export const TAPE_FIRST = 240;
+export const TAPE_EVERY = 150;
+/** «Дати НАБУ працювати»: доля гідності, которой просит ближайшая цель. */
+export const TAPE_REWARD = 0.1;
+/** Диктофон крутит быстрее жизни: столько часов записи за секунду. К финалу выходит около тысячи. */
+export const RECORDER_HOURS = 1 / 4;
+/** Мелкие папки: через 4 минуты после открытия Міндіча и дальше раз в 6. */
+export const PETTY = { first: 240, every: 360, minutes: 3, cost: 0.05, reward: 0.05 };
+export const PETTY_IDS = ['eggs', 'envelopes', 'city', 'villa', 'msek'] as const;
+export type PettyId = (typeof PETTY_IDS)[number];
+/** «Хімпром»: согласился — доход ×2 на 5 минут за четверть гідності, отказался — гідність к ближайшей цели. */
+export const HIMPROM = { mult: 2, seconds: 300, cost: 0.25, reward: 0.1 };
+
+/** «⏸ Конституція на паузі»: всё сильнее в полтора раза, гідність стоит. Перезарядка идёт после паузы. */
+export const PAUSE = { mult: 1.5, seconds: 180, cooldown: 900 };
+/** «Ліквідація НАБУ і САП»: плёнки не выходят, картонки едят гідність, партнёры стоят.
+ *  Само проходит через 9 минут: настоящий закон продержался 9 дней. */
+export const LAW = { seconds: 540, eats: 1.5 };
+
+/** События: раз в 2-4 минуты, начиная с Зеленского. На решение 15 секунд, игра не останавливается. */
+export const EVENT_EVERY = [120, 240] as const;
+export const EVENT_SECONDS = 15;
+/** Каждый пункт незламності смягчает потери: 25 пунктов — на треть, 50 — вдвое. */
+export const SOFTEN_PER_POINT = 0.02;
+/** «Перемога»: доход ×2 на минуту, гідність −5%. «Як є»: гідність к ближайшей цели. */
+export const NEWS = { mult: 2, seconds: 60, cost: 0.05, reward: 0.03 };
+/** Світло вимкнули: автофарм слабее на половину. Пережил — незламність к ближайшей цели. */
+export const BLACKOUT = { loss: 0.5, seconds: 60, reward: 0.05 };
+/** Шашлики: доход ×3 на минуту, через 10 минут счёт — минута дохода, но не больше пятой части баланса. */
+export const SHASHLYK = { mult: 3, seconds: 60, billIn: 600, billMinutes: 1, billMax: 0.2 };
+/** Бобер: доход за минуту или очки к ближайшей цели. */
+export const BEAVER = { minutes: 1, reward: 0.05 };
+/** Хвилина мовчання: 10 секунд, не чаще раза в 20 минут. */
+export const SILENCE = { seconds: 10, every: 1200, reward: 0.04 };
+
+/** «Було чи вигадали?»: новая карточка раз в 4 минуты, начиная с телемарафона. Ждёт сколько нужно. */
+export const QUIZ = { every: 240, reward: 0.02 };
+
 /** Каждый уровень у любого другого героя: +1% к силе клика. */
 export const LEGACY_PER_LEVEL = 0.01;
 
@@ -44,8 +119,12 @@ export const SHIFT_MULT = 1.1;
 export const BONUS_MORE = 0.1;
 /** К автофарму: 12, 15, 18%… */
 export const BONUS_QUOTE = { base: 0.12, step: 0.03 };
-/** Доля ближайшей цели по незламності: 8, 10, 12 очков. */
+/** Доля от ближайшей цели, которой нужны эти очки. У Зеленского 15% незламності, у марафону 15% гідності. */
 export const BONUS_NEZLAMNIST_SHARE = { base: 0.1, step: 0.025 };
+export const BONUS_HIDNIST_SHARE = { base: 0.075, step: 0.025 };
+/** Рекорд любой ценой: к силе клика 25% у марафону и дальше больше, а накопленной гідності меньше на 10%. */
+export const BONUS_RECORD = { base: 0.19, step: 0.02 };
+export const BONUS_RECORD_COST = 0.1;
 /** «Транш» даёт долю того, что реально набрано за последнюю минуту: 90, 100, 110%…
  *  Если считать минуту вперёд по текущей скорости, в начале выходит в 7 раз больше
  *  всего набранного, и попапы сыплются цепочкой. */
@@ -60,12 +139,31 @@ export const BONUS_SALE_OFF = 0.2;
 /** Первые два попапа за игру — по 2 варианта, дальше по 3. */
 export const SMALL_OFFERS = 2;
 
-/** Сколько стоит открыть следующую сцену, в единицах текущей. Разогрев короткий: минута-полторы. */
-export const OPEN_ARESTOVYCH = 1500;
-export const OPEN_ZELENSKY = 50_000;
-export const OPEN_MARATHON = 400_000;
-/** Ближайшее открытие, которому нужна незламність (ТЦК). От него считается «Перезимувати». */
-export const NEXT_NEZLAMNIST_GOAL = 80;
+/** Сколько стоит открыть сцену. price — в единицах прошлой сцены, забирает весь баланс.
+ *  Незламність и гідність нужны, но не тратятся. */
+export const OPEN = {
+  arestovych: { price: 1500 },
+  zelensky: { price: 50_000 },
+  marathon: { price: 400_000 },
+  tck: { price: 2_000_000, nezlamnist: 80 },
+  partners: { price: 6_000_000, nezlamnist: 300, hidnist: 200 },
+  mindich: { price: 15_000_000, nezlamnist: 800, hidnist: 800 },
+  border: { price: 5_000_000, nezlamnist: 1500, hidnist: 1500 },
+};
+
+/** Карта. Область стоит все три вида очков, и они тратятся. Гідності просят меньше: кто на каждую плёнку
+ *  отвечал «це монтаж», иначе по полчаса ждал бы её одну. */
+export const REGIONS = [
+  { id: 'kharkiv', price: 375_000, nezlamnist: 500, hidnist: 500 },
+  { id: 'zaporizhzhia', price: 1_500_000, nezlamnist: 1700, hidnist: 1700 },
+  { id: 'kherson', price: 4_400_000, nezlamnist: 3300, hidnist: 2900 },
+  { id: 'donetsk', price: 10_000_000, nezlamnist: 5000, hidnist: 4100 },
+  { id: 'luhansk', price: 19_000_000, nezlamnist: 6800, hidnist: 5300 },
+  { id: 'crimea', price: 31_000_000, nezlamnist: 8500, hidnist: 6500 },
+] as const;
+export type RegionId = (typeof REGIONS)[number]['id'];
+/** Каждая область: во столько раз сильнее клик на карте. */
+export const REGION_MULT = 1.4;
 
 /** Строка проявляется, когда набрана такая доля её цены. */
 export const REVEAL_SHARE = 0.5;

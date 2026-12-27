@@ -11,5 +11,8 @@ const app = new App(document.getElementById('app')!);
 if (new URLSearchParams(location.search).has('dev')) {
   Object.assign(window, { game: app });
   document.body.append(h('div', { class: 'dev' },
-    ...[90, 1000, 10_000, 100_000].map((n) => h('button', { type: 'button', onclick: () => app.debugEarn(n) }, `+${n}`))));
+    ...[90, 1000, 10_000, 100_000].map((n) => h('button', { type: 'button', onclick: () => app.debugEarn(n) }, `+${n}`)),
+    h('button', { type: 'button', onclick: () => app.debugPoints(1000) }, 'очки'),
+    h('button', { type: 'button', onclick: () => app.debugSoon() }, 'подія'),
+    h('button', { type: 'button', onclick: () => app.debugGoal() }, 'до цілі')));
 }

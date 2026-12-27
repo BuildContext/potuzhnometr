@@ -1,7 +1,7 @@
 // Герой-кукла. Голова, рука и тело — отдельные картинки на общем холсте, рот и веки лежат поверх головы.
-// Режут их tools/sprite.sh и tools/patron.sh, двигает этот файл. Холст и суставы каждого героя — в styles.css.
-import { art, hasSprite } from './art.ts';
-import { calm, h } from './dom.ts';
+// Режут их tools/sprite.sh, patron.sh и heroes.sh, двигает этот файл. Холст и суставы каждого героя — в styles.css.
+import { art, hasOwn, hasSprite } from './art.ts';
+import { calm, h, replay } from './dom.ts';
 import { Spring } from './spring.ts';
 
 const PARTS = ['arm', 'neck', 'body', 'ear_l', 'ear_r', 'head', 'mouth', 'lids'] as const;
@@ -13,16 +13,22 @@ const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(ma
 
 /** Другой образ меняет только то, для чего есть картинка: голова у героя обычно одна на все костюмы. */
 const partArt = (hero: string, look: string, part: Part) => {
-  const name = hasSprite(`${look}_${part}`) ? `${look}_${part}` : `${hero}_${part}`;
+  const name = hasOwn(`${look}_${part}`) ? `${look}_${part}` : `${hero}_${part}`;
   return EXTRA.includes(part) && !hasSprite(name) ? '' : art(name);
 };
 
-/** Чтобы новый герой не появился по частям, его картинки грузятся заранее. */
-export function preload(hero: string): void {
-  for (const src of PARTS.map((part) => partArt(hero, hero, part))) if (src) new Image().src = src;
+/** В этом образе у трибуны двое: второй нарисован отдельно, <образ>2. */
+export const isPair = (look: string) => hasSprite(`${look}2_head`);
+
+/** Чтобы новый герой или образ не появился по частям, его картинки грузятся заранее. */
+export function preload(hero: string, look = hero): void {
+  const names = PARTS.map((part) => partArt(hero, look, part));
+  if (isPair(look)) names.push(...PARTS.map((part) => partArt(hero, `${look}2`, part)));
+  if (hasSprite(`${look}_ride`)) names.push(art(`${look}_ride`));
+  for (const src of new Set(names)) if (src) new Image().src = src;
 }
 
-export class Puppet {
+class Puppet {
   readonly el: HTMLElement;
   private img = Object.fromEntries(PARTS.map((part) => [
     part, h('img', { class: `hero__${part}`, alt: '', draggable: 'false' }),
@@ -46,12 +52,14 @@ export class Puppet {
   /** Пёс то дёрнет ухом, то наклонит голову. */
   private lean = 0;
   private twitchAt = performance.now() + 2500;
-  private side = 1;
+  private side: number;
   private laughUntil = 0;
   private mouthOpen = 0;
   private blinkAt = performance.now() + 1500;
 
-  constructor() {
+  /** side: 1 или −1, в какую сторону кивнёт первым. Двое кивают навстречу. */
+  constructor(side = 1) {
+    this.side = side;
     this.el = h('div', { class: 'hero' }, this.figure);
   }
 
@@ -65,6 +73,8 @@ export class Puppet {
       if (src) this.img[part].src = src;
     }
     this.dog = hasSprite(`${hero}_ear_l`);
+    this.el.dataset.hero = hero;
+    this.el.dataset.look = look;
     this.lean = 0;
     return true;
   }
@@ -147,7 +157,7 @@ export class Puppet {
     this.figure.style.transform = `translateY(${hop.toFixed(2)}%) scale(${(1 - squash * 0.7).toFixed(4)}, ${(1 + squash).toFixed(4)})`;
     const turn = `translateY(${clamp(bob, -0.45, 2.6).toFixed(2)}%) rotate(${clamp(tilt, -8, 8).toFixed(2)}deg)`;
     this.head.style.transform = turn;
-    this.img.arm.style.transform = `rotate(${clamp(arm, -24, 30).toFixed(2)}deg)`;
+    this.img.arm.style.transform = `rotate(calc(${clamp(arm, -24, 30).toFixed(2)}deg * var(--swing, 1)))`;
     if (this.dog) {
       this.neck.style.transform = turn;
       this.ears(dt, laughs ? 7 * Math.sin(time * 24) : 0, now);
@@ -165,5 +175,56 @@ export class Puppet {
     const right = clamp(this.earR.step(dt, target), -9, 13);
     this.img.ear_l.style.transform = `skewY(${left.toFixed(2)}deg)`;
     this.img.ear_r.style.transform = `rotate(36.5deg) skewX(${(-0.9 * right).toFixed(2)}deg) scaleY(${(1 + right * 0.02).toFixed(3)}) rotate(-36.5deg)`;
+  }
+}
+
+/** Кто у трибуны: один герой или двое, за ними бывает машина. Двигаются вместе, говорят по очереди. */
+export class Crew {
+  private first = new Puppet();
+  private second = new Puppet(-1);
+  private ride = h('img', { class: 'ride', alt: '', draggable: 'false', hidden: true });
+  private speaker = this.first;
+  private pair = false;
+  /** Снизу вверх. Первой стоит машина: между ней и героями поднимаются картонки. */
+  readonly els: HTMLElement[] = [this.ride, this.first.el, this.second.el];
+
+  constructor() { this.second.el.hidden = true; }
+
+  /** Возвращает true, если герой переоделся. */
+  dress(hero: string, look: string): boolean {
+    if (!this.first.dress(hero, look)) return false;
+    this.pair = isPair(look);
+    this.second.el.hidden = !this.pair;
+    if (this.pair) this.second.dress(hero, `${look}2`);
+    this.ride.hidden = !hasSprite(`${look}_ride`);
+    if (!this.ride.hidden) {
+      this.ride.src = art(`${look}_ride`);
+      replay(this.ride, 'is-in');
+    }
+    this.speaker.mouth(false);
+    this.speaker = this.first;
+    return true;
+  }
+
+  /** Новую фразу говорит другой. Возвращает, с какой он стороны. */
+  turn(): '' | 'left' | 'right' {
+    if (!this.pair) return '';
+    this.speaker.mouth(false);
+    this.speaker = this.speaker === this.first ? this.second : this.first;
+    return this.speaker === this.first ? 'left' : 'right';
+  }
+
+  mouth = (open: boolean): void => this.speaker.mouth(open);
+  enter(): void { this.each((one) => one.enter()); }
+  nod(power: number): void { this.each((one) => one.nod(power)); }
+  strike(power: number): void { this.each((one) => one.strike(power)); }
+  jump(power?: number): void { this.each((one) => one.jump(power)); }
+  laugh(ms: number): void { this.each((one) => one.laugh(ms)); }
+  crit(): void { this.each((one) => one.crit()); }
+  frame(dt: number, time: number): void { this.each((one) => one.frame(dt, time)); }
+
+  private each(act: (one: Puppet) => void): void {
+    act(this.first);
+    if (this.pair) act(this.second);
   }
 }
