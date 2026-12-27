@@ -23,6 +23,8 @@ export interface SceneState {
   earned: number;
   /** Сколько раз шкала уже сдвинута. */
   shifts: number;
+  /** Сколько раз открывалось окно с бонусами. Несколько шкал подряд — одно окно и одна реплика, поэтому это не сдвиги. */
+  offers: number;
   /** Сколько раз взяты постоянные бонусы. */
   more: number;
   quote: number;
@@ -129,6 +131,8 @@ export interface GameState {
   };
   /** «Було чи вигадали?»: next — через сколько секунд новая карточка, asked — имена вопросов с ответом. */
   quiz: { next: number; asked: string[]; right: number };
+  /** Подсказку «Є що докупити» на телефоне уже показали: там она закрывает сцену, поэтому только раз. */
+  hinted: boolean;
   /** Сколько бонусов выбрано за игру. */
   offersTaken: number;
   /** Набрано примерно за последнюю минуту, в потугах. От этого считается tranche. */
@@ -169,7 +173,7 @@ export const SAVE_VERSION = 4;
 
 export function newScene(): SceneState {
   return {
-    levels: {}, seen: [], earned: 0, shifts: 0, more: 0, quote: 0, record: 0, rush: 0, sale: 0, offer: null,
+    levels: {}, seen: [], earned: 0, shifts: 0, offers: 0, more: 0, quote: 0, record: 0, rush: 0, sale: 0, offer: null,
   };
 }
 
@@ -196,6 +200,7 @@ export function newGame(): GameState {
     quiz: { next: QUIZ.every, asked: [], right: 0 },
     scenes: [newScene()],
     view: 0,
+    hinted: false,
     offersTaken: 0,
     minute: 0,
     stats: {

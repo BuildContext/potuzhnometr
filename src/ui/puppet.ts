@@ -11,26 +11,26 @@ const EXTRA: readonly Part[] = ['neck', 'ear_l', 'ear_r'];
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
-/** Другой образ меняет только то, для чего есть картинка: голова у героя обычно одна на все костюмы. */
-const partArt = (hero: string, look: string, part: Part) => {
+/** Другой образ меняет только то, для чего есть картинка: голова у героя обычно одна на все костюмы. '' — такой части нет. */
+const partName = (hero: string, look: string, part: Part) => {
   const name = hasOwn(`${look}_${part}`) ? `${look}_${part}` : `${hero}_${part}`;
-  return EXTRA.includes(part) && !hasSprite(name) ? '' : art(name);
+  return EXTRA.includes(part) && !hasSprite(name) ? '' : name;
 };
 
 /** В этом образе у трибуны двое: второй нарисован отдельно, <образ>2. */
 export const isPair = (look: string) => hasSprite(`${look}2_head`);
 
-/** Чтобы новый герой или образ не появился по частям, его картинки грузятся заранее. */
-export function preload(hero: string, look = hero): void {
-  const names = PARTS.map((part) => partArt(hero, look, part));
-  if (isPair(look)) names.push(...PARTS.map((part) => partArt(hero, `${look}2`, part)));
-  for (const src of new Set(names)) if (src) new Image().src = src;
+/** Все картинки, из которых собран герой в этом образе. Выходит он, только когда они на месте: по частям не появляются. */
+export function partsOf(hero: string, look = hero): string[] {
+  const looks = isPair(look) ? [look, `${look}2`] : [look];
+  return [...new Set(looks.flatMap((one) => PARTS.map((part) => partName(hero, one, part))))].filter(Boolean);
 }
 
 class Puppet {
   readonly el: HTMLElement;
   private img = Object.fromEntries(PARTS.map((part) => [
-    part, h('img', { class: `hero__${part}`, alt: '', draggable: 'false' }),
+    // sync: все части нового героя встают в одном кадре, а не по мере раскодирования.
+    part, h('img', { class: `hero__${part}`, alt: '', draggable: 'false', decoding: 'sync' }),
   ])) as Record<Part, HTMLImageElement>;
   private neck = h('div', { class: 'hero__top' }, this.img.neck);
   private head = h('div', { class: 'hero__top' }, this.img.ear_l, this.img.ear_r, this.img.head, this.img.mouth, this.img.lids);
@@ -67,9 +67,9 @@ class Puppet {
     if (look === this.look) return false;
     this.look = look;
     for (const part of PARTS) {
-      const src = partArt(hero, look, part);
-      this.img[part].hidden = !src;
-      if (src) this.img[part].src = src;
+      const name = partName(hero, look, part);
+      this.img[part].hidden = !name;
+      if (name) this.img[part].src = art(name);
     }
     this.dog = hasSprite(`${hero}_ear_l`);
     this.el.dataset.hero = hero;
@@ -197,6 +197,9 @@ export class Crew {
     this.speaker = this.first;
     return true;
   }
+
+  /** Нового ещё везут: прежний в его рамке не стоит. */
+  show(on: boolean): void { for (const el of this.els) el.classList.toggle('is-away', !on); }
 
   /** Новую фразу говорит другой. Возвращает, с какой он стороны. */
   turn(): '' | 'left' | 'right' {

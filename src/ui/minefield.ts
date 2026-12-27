@@ -4,9 +4,9 @@ import { FIELD } from '../data/balance.ts';
 import { FIELD_TEXTS, T } from '../data/texts.ts';
 import { heatAt, isDone, newField, sniff, type Field, type Find } from '../game/field.ts';
 import { art } from './art.ts';
-import { preloadDecor } from './decor.ts';
 import { h, pick, replay, setText } from './dom.ts';
-import { Crew } from './puppet.ts';
+import { Crew, partsOf } from './puppet.ts';
+import { ready } from './ready.ts';
 import { play, playVoice } from './sound.ts';
 
 /** Поле встаёт под палец: первые мгновения не нажимается. */
@@ -44,7 +44,7 @@ export class Minefield {
   /** Картинки поля грузятся, когда игрок дошёл до карты: раньше они ни к чему, а в первую же ямку нужны сразу. */
   prepare(): void {
     this.bg.src = art('bg_field');
-    preloadDecor(['mine_mound', 'mine_hole', 'mine_found', ...FINDS.map((find) => `mine_${find}`)]);
+    void ready(['bg_field', 'mine_mound', 'mine_hole', 'mine_found', ...FINDS.map((find) => `mine_${find}`), ...partsOf(DOG)]);
   }
 
   run(region: string, onDone: (field: Field) => void): void {

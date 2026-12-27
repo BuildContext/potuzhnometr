@@ -110,6 +110,13 @@ export function buy(state: GameState, index: number, row: RowDef): boolean {
   return true;
 }
 
+/** Покупает строку несколько раз подряд, на сколько хватит. Возвращает, сколько вышло. */
+export function buyMany(state: GameState, index: number, row: RowDef, times: number): number {
+  let bought = 0;
+  while (bought < times && buy(state, index, row)) bought++;
+  return bought;
+}
+
 const PERMANENT: BonusId[] = ['more', 'quote', 'record'];
 const INSTANT: BonusId[] = ['nezlamnist', 'hidnist', 'tranche', 'rush', 'sale'];
 

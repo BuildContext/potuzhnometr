@@ -150,8 +150,13 @@ export class Hud {
     this.faces.append(el);
   }
 
-  /** Подсказка под портретом: к прошлому герою стоит вернуться. */
-  tip(index: number, on: boolean): void {
-    this.buttons[index]?.el.classList.toggle('has-tip', on);
+  /** Картинки этого героя едут: на портрете кольцо. −1 — никого не ждём. */
+  wait(index: number): void {
+    this.buttons.forEach(({ el }, i) => el.classList.toggle('is-coming', i === index));
+  }
+
+  /** Подсказка у портрета: к этому герою стоит вернуться. Она одна: у следующего появилась — у прошлого пропала. −1 — ни у кого. */
+  tip(index: number): void {
+    this.buttons.forEach(({ el }, i) => el.classList.toggle('has-tip', i === index));
   }
 }

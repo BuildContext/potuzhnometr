@@ -28,8 +28,9 @@ export class Curtain {
       h('div', { class: 'curtain__half curtain__half--right' }), this.card);
   }
 
-  /** onClosed меняет сцену, пока её не видно. onOpen — праздник на новой сцене. */
-  async run(summary: ReturnType<typeof openingSummary>, from: number, onClosed: () => void, onOpen: () => void): Promise<void> {
+  /** here — картинки новой сцены приехали: до этого завеса не открывается. onClosed меняет сцену, пока её не видно.
+   *  onOpen — праздник на новой сцене. */
+  async run(summary: ReturnType<typeof openingSummary>, from: number, here: Promise<void>, onClosed: () => void, onOpen: () => void): Promise<void> {
     if (this.active) return;
     this.active = true;
     const next = from + 1;
@@ -71,7 +72,7 @@ export class Curtain {
       }
     }
     // Кнопка появляется, когда строки уже на месте: азартный клик её не проскочит.
-    await wait(quick ? 600 : 1900);
+    await Promise.all([wait(quick ? 600 : 1900), here]);
     this.el.classList.add('is-ready');
     await new Promise<void>((done) => { this.button!.addEventListener('click', () => done(), { once: true }); });
     this.el.classList.remove('is-reading', 'is-ready', 'is-closed');

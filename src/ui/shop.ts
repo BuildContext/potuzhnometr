@@ -3,7 +3,7 @@ import * as B from '../data/balance.ts';
 import { isFolder, portrait, SCENES, type RowDef, type RowKind } from '../data/scenes.ts';
 import { PODIUM, REGION_TEXTS, SCENE_TEXTS, STEP_TEXTS, T } from '../data/texts.ts';
 import {
-  autoIncome, canBuy, canReachGoal, critChance, force, goalCost, isLast, isMap, legacyLevels, maxLevel, price, sourceOf, unit,
+  autoIncome, bulk, canBuy, canReachGoal, critChance, force, goalCost, isLast, isMap, legacyLevels, maxLevel, price, sourceOf, unit,
   type Points,
 } from '../game/economy.ts';
 import { level, sceneAt, type GameState } from '../game/state.ts';
@@ -13,7 +13,8 @@ import { comma, percent, power, short, withUnit } from './format.ts';
 import { MapView } from './map.ts';
 
 interface Handlers {
-  buy(row: RowDef, el: HTMLElement): void;
+  /** times — сколько уровней подряд. */
+  buy(row: RowDef, el: HTMLElement, times: number): void;
   /** Открыть следующего героя или сделать шаг на карте. */
   goal(): void;
   goTo(index: number): void;
@@ -21,7 +22,14 @@ interface Handlers {
 
 interface RowView {
   row: RowDef;
+  /** Место в списке: сама строка и кнопка «×6» над её углом. */
+  slot: HTMLElement;
   el: HTMLButtonElement;
+  more: HTMLButtonElement;
+  moreTimes: HTMLElement;
+  moreCost: HTMLElement;
+  /** Сколько уровней купит эта кнопка. */
+  times: number;
   name: HTMLElement;
   effect: HTMLElement;
   brief: HTMLElement;
@@ -81,6 +89,9 @@ function effect(state: GameState, index: number, row: RowDef): [wide: string, na
   return [`${word} ${power(now, digits)} → ${power(then, digits)}${tail}${eats}`, `${word} +${power(then - now).replace('\u00a0', ' ')}`];
 }
 
+/** Какая клавиша нажимает строку. Видно только с мышью: маленькая в углу картинки, при наведении — во всю картинку. */
+const key = (n: number) => h('kbd', { class: 'row__key', 'aria-hidden': 'true' }, h('b', {}, String(n)));
+
 /** Сколько очков уже есть из нужных. Нажатие ведёт к герою, который их приносит. */
 interface NeedView { id: Points; el: HTMLButtonElement; num: HTMLElement; who: HTMLImageElement }
 
@@ -115,7 +126,8 @@ export class Shop {
     this.needs = (['nezlamnist', 'hidnist'] as const).map((id) => {
       const num = h('b');
       const from = sourceOf(id);
-      const who = h('img', { class: 'need__who', src: art(portrait(SCENES[from]!)), alt: '' });
+      // lazy: строки очков спрятаны до середины игры, на старте их портретам незачем занимать сеть.
+      const who = h('img', { class: 'need__who', loading: 'lazy', src: art(portrait(SCENES[from]!)), alt: '' });
       const el = h('button', {
         class: 'need', type: 'button', hidden: true, title: `${SCENE_TEXTS[from]!.hero} ${T.gives} ${T[id]}`,
         onclick: () => this.handlers.goTo(from),
@@ -138,7 +150,7 @@ export class Shop {
     const texts = SCENE_TEXTS[index]!;
     setText(this.title, texts.hero);
     setText(this.goalNote, isMap(index) ? T.regionTakes : T.goalTakes(texts.hero));
-    this.rows = SCENES[index]!.rows.map((row) => {
+    this.rows = SCENES[index]!.rows.map((row, i) => {
       const name = h('b', { class: 'row__name' }, texts.rows[row.kind]?.name ?? row.kind);
       const effectEl = h('span', { class: 'row__effect wide' });
       const brief = h('span', { class: 'row__effect narrow' });
@@ -146,20 +158,25 @@ export class Shop {
       const levelEl = h('span', { class: 'row__level', title: T.level });
       const bar = h('i', { class: 'row__bar' });
       const el = h('button', {
-        class: 'row', type: 'button', 'data-kind': row.kind, hidden: !sceneAt(state, index).seen.includes(row.kind),
+        class: 'row', type: 'button', 'data-kind': row.kind,
         onclick: () => {
-          if (el.classList.contains('is-can')) this.handlers.buy(row, el);
+          if (el.classList.contains('is-can')) this.handlers.buy(row, el, 1);
           else if (!el.classList.contains('is-max')) replay(el, 'is-no');
         },
       },
-      h('span', { class: 'row__icon' }, h('img', { src: art(row.icon), alt: '', draggable: 'false' }), levelEl),
+      h('span', { class: 'row__icon' }, h('img', { src: art(row.icon), alt: '', draggable: 'false' }), levelEl, key(i + 1)),
       name, effectEl, brief, priceEl, bar);
-      return { row, el, name, effect: effectEl, brief, price: priceEl, level: levelEl, bar };
+      const moreTimes = h('b');
+      const moreCost = h('span', { class: 'wide' });
+      const more = h('button', { class: 'row__more', type: 'button', hidden: true, title: `Shift + ${i + 1}`, onclick: () => this.handlers.buy(row, el, view.times) }, moreTimes, moreCost);
+      const slot = h('div', { class: 'slot', hidden: !sceneAt(state, index).seen.includes(row.kind) }, el, more);
+      const view: RowView = { row, slot, el, more, moreTimes, moreCost, times: 0, name, effect: effectEl, brief, price: priceEl, level: levelEl, bar };
+      return view;
     });
-    this.list.replaceChildren(this.empty, ...this.rows.map((r) => r.el));
+    this.list.replaceChildren(this.empty, ...this.rows.map((r) => r.slot));
     const next = SCENES[index + 1];
     if (next) this.goalPic.src = art(portrait(next));
-    this.goal.querySelector('.goal__pic')!.replaceChildren(next ? this.goalPic : this.goalMap.el);
+    this.goal.querySelector('.goal__pic')!.replaceChildren(next ? this.goalPic : this.goalMap.el, key(0));
     this.list.scrollTop = 0;
   }
 
@@ -171,10 +188,10 @@ export class Shop {
     const scene = sceneAt(state, index);
     const fresh: RowKind[] = [];
     for (const view of this.rows) {
-      const { row, el } = view;
-      if (!scene.seen.includes(row.kind)) { el.hidden = true; continue; }
-      if (el.hidden) {
-        el.hidden = false;
+      const { row, el, slot, more } = view;
+      if (!scene.seen.includes(row.kind)) { slot.hidden = true; continue; }
+      if (slot.hidden) {
+        slot.hidden = false;
         if (!rebuilt) { fresh.push(row.kind); replay(el, 'is-new'); }
       }
       const lvl = level(scene, row.kind);
@@ -197,6 +214,13 @@ export class Shop {
       setText(view.level, lvl ? String(lvl) : '');
       const share = maxed || can ? 0 : state.balance / (cost * unit(index));
       view.bar.style.transform = `scaleX(${share.toFixed(3)})`;
+      // Папки берут по одной: у каждого уровня свои слова и своя плёнка. А до первой покупки хватит и одной кнопки.
+      const many = can && !isFolder(row.kind) && state.stats.buys > 0 ? bulk(state, index, row) : null;
+      view.times = many?.times ?? 0;
+      more.hidden = view.times < 2;
+      if (!many || more.hidden) continue;
+      setText(view.moreTimes, T.bulk(many.times));
+      setText(view.moreCost, T.bulkCost(short(many.cost)));
     }
     this.empty.hidden = scene.seen.length > 0;
     this.updateGoal(state, index);
@@ -261,8 +285,19 @@ export class Shop {
     this.rows[0]?.el.classList.toggle('is-hint', on);
   }
 
+  /** Клавиша 1-9 — строка по порядку. all — сразу столько уровней, на сколько хватит. */
+  press(n: number, all: boolean): void {
+    const view = this.rows[n - 1];
+    if (!view || view.slot.hidden) return;
+    view.slot.scrollIntoView({ block: 'nearest' });
+    (all && !view.more.hidden ? view.more : view.el).click();
+  }
+
+  /** Клавиша 0. */
+  pressGoal(): void { this.goal.click(); }
+
   canBuyCount(): number {
-    return this.rows.filter((r) => !r.el.hidden && r.el.classList.contains('is-can')).length
+    return this.rows.filter((r) => !r.slot.hidden && r.el.classList.contains('is-can')).length
       + (this.goal.classList.contains('is-ready') ? 1 : 0);
   }
 

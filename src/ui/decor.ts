@@ -2,6 +2,7 @@
 import type { Prop } from '../data/decor.ts';
 import { art } from './art.ts';
 import { h, replay } from './dom.ts';
+import { isHere, ready } from './ready.ts';
 
 interface Shown { el: HTMLElement; img: HTMLImageElement; prop: Prop }
 
@@ -52,17 +53,13 @@ export class Decor {
     el.replaceChildren(img,
       text ? h('b', { style: `--len:${Math.max(4, ...`${text} ${glow ?? ''}`.split(' ').map((word) => word.length))}` }, text, glow ? h('i', {}, ` ${glow}`) : '') : '',
       prop.sealed ? h('img', { class: 'prop__seal', src: art('seal'), alt: '', draggable: 'false' }) : '');
-    if (!grown) return;
-    // Прыгает уже нарисованная: пустое место прыгать не должно.
+    if (!grown && isHere([prop.art])) return;
+    // Прыгает уже нарисованная: пустое место прыгать не должно. А что приехало позже сцены, просто встаёт на место.
     el.classList.add('is-waiting');
-    void img.decode().catch(() => {}).then(() => {
+    void ready([prop.art]).then(() => {
+      if (shown.prop !== prop) return;
       el.classList.remove('is-waiting');
-      replay(el, 'is-new');
+      if (grown) replay(el, 'is-new');
     });
   }
-}
-
-/** Картинки сцены грузятся заранее: купленное должно появиться сразу. */
-export function preloadDecor(names: Iterable<string>): void {
-  for (const name of new Set(names)) new Image().src = art(name);
 }

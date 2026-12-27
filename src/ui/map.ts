@@ -7,6 +7,17 @@ import { svg } from './dom.ts';
 
 const [W, H] = MAP_BOX;
 
+/** Картинки карты: знаки областей, мины и столб со светом. */
+export const MAP_ARTS = [...REGIONS.map(({ id }) => `emblem_${id}`), 'mine_sign', 'map_light'];
+
+/** Карта спрятана почти всю игру, поэтому картинка в ней качается, только когда её пора показать. */
+function wake(el: Element): void {
+  const name = el.getAttribute('data-art');
+  if (!name) return;
+  el.removeAttribute('data-art');
+  el.setAttribute('href', art(name));
+}
+
 export class MapView {
   readonly el: SVGSVGElement;
   private regions: Element[];
@@ -20,9 +31,9 @@ export class MapView {
       <g class="map__rest">${MAP_REST.map((d) => `<path d="${d}"/>`).join('')}</g>
       ${REGIONS.map(({ id }) => `<path class="map__region" d="${MAP_REGIONS[id].path}"/>`).join('')}
       ${REGIONS.map(({ id }) => `<g transform="translate(${MAP_REGIONS[id].at.join(' ')})">
-        <image class="map__emblem" href="${art(`emblem_${id}`)}" x="-34" y="-34" width="68" height="68"/><g class="map__flag" transform="translate(20 -22)">${flag}</g></g>`).join('')}
-      <image class="map__mark" data-mark="mines" href="${art('mine_sign')}" x="-26" y="-58" width="52" height="78"/>
-      <image class="map__mark" data-mark="light" href="${art('map_light')}" x="-38" y="-74" width="76" height="96"/>
+        <image class="map__emblem" data-art="emblem_${id}" x="-34" y="-34" width="68" height="68"/><g class="map__flag" transform="translate(20 -22)">${flag}</g></g>`).join('')}
+      <image class="map__mark" data-mark="mines" data-art="mine_sign" x="-26" y="-58" width="52" height="78"/>
+      <image class="map__mark" data-mark="light" data-art="map_light" x="-38" y="-74" width="76" height="96"/>
     </svg>`);
     const all = (name: string) => [...this.el.querySelectorAll(`.map__${name}`)];
     this.regions = [...all('region'), ...all('emblem'), ...all('flag')];
@@ -37,11 +48,13 @@ export class MapView {
     this.shown = key;
     this.regions.forEach((el, i) => {
       const n = i % REGIONS.length;
+      if (n < count) wake(el);
       el.classList.toggle('is-ours', n < count);
       el.classList.toggle('is-next', n === count);
     });
     const next = REGIONS[count];
     for (const el of Object.values(this.marks)) if (next) el.setAttribute('transform', `translate(${MAP_REGIONS[next.id].at.join(' ')})`);
+    if (next) wake(step ? this.marks.light : this.marks.mines);
     this.marks.mines.classList.toggle('is-on', !!next && step === 0);
     this.marks.light.classList.toggle('is-on', !!next && step > 0);
     this.marks.light.classList.toggle('is-lit', step > 1);

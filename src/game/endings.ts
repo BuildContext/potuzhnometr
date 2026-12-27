@@ -32,6 +32,7 @@ export function newSeason(state: GameState): GameState {
     season: Math.min(state.season + 1, lastSeason),
     medals: state.medals,
     endings: state.endings,
+    hinted: state.hinted,
     quiz: { ...state.quiz, next: fresh.quiz.next },
   };
 }
