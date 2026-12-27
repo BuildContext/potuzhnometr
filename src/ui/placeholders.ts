@@ -1,10 +1,9 @@
-// Заглушки: рисуются кодом в том же стиле, что и спрайты (плоские цвета, толстый контур).
-// Каждая пропадает сама, как только в assets/sprites появляется файл с её именем.
+// Рисунки кодом: значки прокачки и бонусов, шлагбаум, портрет карты, рты и веки. Плоские цвета, толстый контур.
+// Каждый уступает место картинке, как только в assets/sprites появляется файл с его именем.
 import { MAP_BOX, MAP_REGIONS, MAP_REST } from '../data/map.ts';
 import { crowd } from './crowd.ts';
 import { FACES } from './faces.ts';
 import { NEW_ICONS } from './icons.ts';
-import { PLACES } from './places.ts';
 
 const INK = '#2e2014';
 
@@ -12,124 +11,7 @@ const wrap = (w: number, h: number, body: string, stroke = 9, ink = INK) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`
   + `<g stroke="${ink}" stroke-width="${stroke}" stroke-linejoin="round" stroke-linecap="round" fill="none">${body}</g></svg>`;
 
-/* ---------- фоны 1600×1000 ---------- */
-
-/** Двор Патрона: забор, будка, лента сапёров, м'яч и миска с сыром. */
-function yard(): string {
-  const planks = Array.from({ length: 21 }, (_, i) => {
-    const [x, y] = [i * 80 - 24, 430 + (i * 7 % 3) * 9];
-    return `<path d="M${x} 700 V${y + 30} L${x + 38} ${y} L${x + 76} ${y + 30} V700 Z" fill="${i % 2 ? '#e3bd84' : '#d9ae72'}"/>`;
-  }).join('');
-  const cloud = (x: number, y: number, s: number) =>
-    `<path transform="translate(${x} ${y}) scale(${s})" d="M0 60 C-46 60 -46 6 0 8 C8 -36 78 -40 92 -4 C126 -22 164 8 146 34 C168 46 156 62 136 60 Z" fill="#f7efd9" stroke="none"/>`;
-  const stake = (x: number) => `<path d="M${x} 640 L${x + 14} 636 L${x + 18} 872 H${x + 2} Z" fill="#fff6e0"/><path d="M${x + 1} 668 L${x + 15} 664 L${x + 16} 700 L${x + 1} 704 Z M${x + 2} 742 L${x + 16} 738 L${x + 17} 776 L${x + 2} 780 Z" fill="#d4482d" stroke="none"/>`;
-  const tape = (x0: number, x1: number, y: number) => {
-    const n = 7;
-    const at = (i: number) => [x0 + ((x1 - x0) * i) / n, y + Math.sin((i / n) * Math.PI) * 20] as const;
-    return Array.from({ length: n }, (_, i) => {
-      const [[ax, ay], [bx, by]] = [at(i), at(i + 1)];
-      return `<path d="M${ax} ${ay} L${bx} ${by} V${by + 24} L${ax} ${ay + 24} Z" fill="${i % 2 ? '#fff6e0' : '#d4482d'}" stroke-width="4"/>`;
-    }).join('');
-  };
-  const tuft = (x: number, y: number) => `<path d="M${x} ${y} q3 -18 -7 -28 M${x + 7} ${y} q0 -20 4 -34 M${x + 14} ${y} q0 -14 10 -24" stroke="#6d7f3a" stroke-width="6"/>`;
-  return wrap(1600, 1000, `
-    <rect width="1600" height="1000" fill="#a9d0d3" stroke="none"/>
-    ${cloud(210, 190, 1.15)}${cloud(1130, 130, 1.35)}${cloud(640, 96, 0.8)}
-    <path d="M-10 470 C180 360 360 380 560 440 C800 350 1010 380 1180 430 C1340 370 1480 390 1610 440 V720 H-10 Z" fill="#a3b56f" stroke="none"/>
-    <g><path d="M1420 640 C1432 540 1424 470 1436 380 H1484 C1486 470 1492 550 1512 640 Z" fill="#8a5a33"/>
-      <path d="M1290 330 C1236 300 1254 214 1322 214 C1322 130 1436 96 1488 154 C1556 116 1640 176 1616 250 C1660 300 1622 384 1548 372 C1510 416 1430 414 1402 376 C1360 396 1298 380 1290 330 Z" fill="#82974a"/></g>
-    ${planks}<path d="M-10 520 H1610 V552 H-10 Z M-10 640 H1610 V670 H-10 Z" fill="#c9985a"/>
-    <path d="M-10 690 C300 672 700 700 1000 684 C1300 672 1480 694 1610 684 V1010 H-10 Z" fill="#8fa24f"/>
-    <path d="M250 930 C420 850 1160 846 1350 926 C1420 960 1390 1010 1340 1010 H260 C200 1000 200 954 250 930 Z" fill="#cda765" stroke="none"/>
-    <g><path d="M270 500 H560 V806 H270 Z" fill="#e9bf73"/><path d="M270 560 H560 M270 622 H560 M270 684 H560 M270 746 H560" stroke-width="4" stroke="#a9793b"/>
-      <path d="M228 520 L415 352 L602 520 L574 548 L415 406 L256 548 Z" fill="#d4482d"/>
-      <path d="M338 806 V664 C338 560 492 560 492 664 V806 Z" fill="#3d2a1c"/>
-      <path d="M378 482 C364 470 382 452 393 466 H437 C448 452 466 470 452 482 C466 494 448 512 437 498 H393 C382 512 364 494 378 482 Z" fill="#fff6e0"/></g>
-    ${stake(1090)}${stake(1370)}${tape(1104, 1372, 676)}${tape(1384, 1640, 676)}
-    <g><circle cx="1156" cy="890" r="38" fill="#d4482d"/><path d="M1121 876 C1144 892 1168 892 1191 876 M1121 904 C1144 888 1168 888 1191 904" stroke="#fff6e0" stroke-width="7"/><circle cx="1156" cy="890" r="38"/></g>
-    <g><path d="M1262 868 L1320 838 L1338 874 Z" fill="#f2c14e"/><circle cx="1316" cy="860" r="5" fill="#c98a2c" stroke="none"/><circle cx="1300" cy="864" r="4" fill="#c98a2c" stroke="none"/><path d="M1232 872 H1368 L1348 926 H1252 Z" fill="#40698c"/></g>
-    ${tuft(620, 742)}${tuft(1030, 760)}${tuft(196, 772)}${tuft(1452, 930)}${tuft(120, 936)}
-  `, 5.5, '#4b4527');
-}
-
-function studio(): string {
-  const stripes = Array.from({ length: 10 }, (_, i) =>
-    `<rect x="${i * 160}" y="0" width="80" height="640" fill="#e4b05c" stroke="none"/>`).join('');
-  const books = ['#a63f2a', '#757242', '#d99a35', '#5b4433', '#c9583a', '#8d8a52', '#e0b468'].map((fill, i) =>
-    `<rect x="${1330 + i * 32}" y="${330 - (i % 3) * 16}" width="30" height="${130 + (i % 3) * 16}" fill="${fill}"/>`).join('');
-  return wrap(1600, 1000, `
-    <rect width="1600" height="1000" fill="#ebbd6c" stroke="none"/>${stripes}
-    <rect y="640" width="1600" height="360" fill="#b97a38" stroke="none"/>
-    <path d="M0 640 H1600 M0 664 H1600" />
-    <g>
-      <path d="M392 640 L350 960 M650 640 L692 960 M520 640 L520 930"/>
-      <rect x="332" y="170" width="378" height="452" rx="10" fill="#fff6e0"/>
-      <rect x="318" y="150" width="406" height="40" rx="12" fill="#8a4f2a"/>
-      <path d="M376 556 L446 452 L500 500 L566 372 L604 414 L660 268" stroke="#d4482d" stroke-width="13"/>
-      <path d="M620 284 L664 262 L672 312" stroke="#d4482d" stroke-width="13"/>
-      <circle cx="446" cy="452" r="30" stroke="#757242" stroke-width="10"/>
-      <path d="M392 258 L426 292 M426 258 L392 292 M390 340 L420 370 M420 340 L390 370" stroke-width="10"/>
-      <path d="M600 520 C630 500 660 520 640 550 C626 572 600 566 604 544" stroke="#757242" stroke-width="9"/>
-    </g>
-    <g>
-      <path d="M1236 500 V900 M1236 820 L1170 960 M1236 820 L1302 960" stroke-width="11"/>
-      <circle cx="1236" cy="400" r="100" fill="#fff8e6"/>
-      <circle cx="1236" cy="400" r="62" fill="#e4b05c"/>
-      <rect x="1208" y="350" width="56" height="100" rx="12" fill="#5b4433"/>
-    </g>
-    <g transform="translate(0 -170)"><rect x="1300" y="460" width="280" height="26" fill="#8a4f2a"/>${books}</g>
-    <g><path d="M150 640 C110 560 60 520 70 440 C120 460 140 500 152 548 C150 470 160 400 210 360 C226 430 200 500 176 556 C200 510 240 490 272 494 C262 560 210 590 176 640 Z" fill="#757242"/>
-    <path d="M98 636 H230 L212 780 H116 Z" fill="#c9583a"/></g>
-  `, 5.5, '#7b4a22');
-}
-
-function cabinet(): string {
-  const lights = [[330, 470], [352, 500], [420, 440], [420, 480], [478, 510], [500, 420], [560, 470], [582, 500], [300, 520]]
-    .map(([x, y]) => `<rect x="${x}" y="${y}" width="13" height="16" fill="#f0b445" stroke="none"/>`).join('');
-  const panels = [0, 720, 1060, 1390].map((x) =>
-    `<rect x="${x + 30}" y="60" width="${x === 0 ? 150 : 170}" height="520" rx="6" stroke="#3a4a34" stroke-width="7" fill="#58694a"/>`).join('');
-  return wrap(1600, 1000, `
-    <rect width="1600" height="1000" fill="#4d5d41" stroke="none"/>${panels}
-    <rect y="650" width="1600" height="350" fill="#6b3f26" stroke="none"/><path d="M0 650 H1600 M0 676 H1600"/>
-    <rect x="250" y="90" width="400" height="500" fill="#22384c"/>
-    <circle cx="560" cy="180" r="40" fill="#f6dfa4"/>
-    <path d="M250 590 V440 H300 V400 H350 V460 H400 V380 L426 350 L452 380 V430 H490 V390 H540 V440 H600 V420 H650 V590 Z" fill="#152633"/>${lights}
-    <path d="M450 90 V590 M250 330 H650" stroke-width="12"/>
-    <path d="M220 70 H680 V104 H220 Z" fill="#c08a35"/>
-    <path d="M226 104 H330 C326 260 300 420 236 620 H206 Z" fill="#a63f2a"/><path d="M674 104 H570 C574 260 600 420 664 620 H694 Z" fill="#a63f2a"/>
-    <path d="M262 104 C262 260 250 420 222 600 M298 104 C296 240 284 360 256 500 M638 104 C638 260 650 420 678 600 M602 104 C604 240 616 360 644 500" stroke-width="6"/>
-    <g><path d="M1014 120 V900" stroke-width="14"/><circle cx="1014" cy="108" r="16" fill="#eda62b"/>
-      <path d="M1014 140 C1060 150 1090 180 1140 176 C1120 300 1140 420 1120 520 C1084 540 1050 520 1014 540 Z" fill="#e6b13a"/>
-      <path d="M1014 140 C1060 150 1090 180 1140 176 C1132 230 1128 290 1128 344 C1090 350 1050 330 1014 340 Z" fill="#40698c"/></g>
-    <g><rect x="1290" y="600" width="300" height="34" fill="#8a4f2a"/>
-      <path d="M1440 600 V470" stroke-width="14"/><path d="M1370 470 L1400 380 H1480 L1510 470 Z" fill="#eda62b"/>
-      <path d="M1360 480 L1300 600 H1580 L1520 480 Z" fill="#f6dfa4" opacity=".35" stroke="none"/><path d="M1400 600 H1480"/></g>
-  `, 5.5, '#26301f');
-}
-
-/* ---------- трибуна 900×1500, прибор ставится кодом поверх ---------- */
-
-const podium = () => wrap(900, 1500, `
-  <path d="M96 78 H804 L758 1510 H142 Z" fill="#b06c34"/>
-  <path d="M96 78 H176 L212 1510 H142 Z M804 78 H724 L688 1510 H758 Z" fill="#8f5227"/>
-  <path d="M176 78 L212 1510 M724 78 L688 1510"/>
-  <path d="M240 150 V300 M660 150 V340 M262 760 V980 M640 780 V940 M450 800 V1040 M340 1090 V1300 M560 1060 V1240" stroke="#8f5227" stroke-width="8"/>
-  <rect x="34" y="14" width="832" height="74" rx="20" fill="#c98343"/>
-  <path d="M70 38 H560" stroke="#e5a868" stroke-width="10"/>
-`, 11);
-
-/** Сторожка Міндіча вместо трибуны: те же размеры, прибор встаёт туда же. Стрела шлагбаума отдельно, она двигается. */
-const booth = () => wrap(900, 1500, `
-  <path d="M96 78 H804 L770 1510 H130 Z" fill="#6e7378"/>
-  <path d="M96 78 H176 L204 1510 H130 Z M804 78 H724 L696 1510 H770 Z" fill="#565b60"/>
-  <path d="M176 78 L204 1510 M724 78 L696 1510"/>
-  <path d="M250 100 V1500 M350 100 V1500 M450 100 V1500 M550 100 V1500 M650 100 V1500" stroke="#565b60" stroke-width="8"/>
-  <path d="M130 1290 H770 V1400 H130 Z" fill="#eda62b"/>
-  <path d="M150 1400 L220 1290 H300 L230 1400 Z M330 1400 L400 1290 H480 L410 1400 Z M510 1400 L580 1290 H660 L590 1400 Z" fill="#2b1c12" stroke="none"/>
-  <path d="M130 1290 H770 V1400 H130 Z"/>
-  <rect x="34" y="14" width="832" height="74" rx="14" fill="#8b9096"/>
-  <path d="M70 38 H560" stroke="#b9bdc2" stroke-width="10"/>
-`, 11);
+/* ---------- шлагбаум ---------- */
 
 /** Стрела: лежит на стойке справа, поднимается за левый край. Противовес у стойки. */
 const boom = () => wrap(1100, 190, `
@@ -139,6 +21,23 @@ const boom = () => wrap(1100, 190, `
   <circle cx="56" cy="95" r="15" fill="#d4482d" stroke-width="7"/>
   <path d="M900 40 H1070 V150 H900 Z" fill="#757242"/><circle cx="964" cy="95" r="26" fill="#eda62b"/><circle cx="964" cy="95" r="7" fill="#2b1c12" stroke="none"/>
 `, 11);
+
+/** Ножки прибора, когда он стоит на земле. Ширина прибора здесь 400 точек, середина низа — 240;172. */
+const stand = () => {
+  const leg = '<path d="M96 0 L128 0 L74 152 L40 152 Z" fill="#8b8580"/><path d="M108 14 L66 134" stroke="#c9c2b6" stroke-width="6"/><path d="M22 150 H92 C98 150 100 156 100 162 V176 H14 V162 C14 156 16 150 22 150 Z" fill="#3d3a38"/>';
+  return wrap(480, 184, `<path d="M70 118 H410 V142 H70 Z" fill="#6f6a64"/>${leg}<g transform="translate(480 0) scale(-1 1)">${leg}</g>`, 9);
+};
+
+/** Поле перед картой: лужок с межой, за ним пашня. Точки те же, что у вещей в data/decor.ts: 3200 в ширину, верх лужка на 455. */
+const field = () => {
+  const furrows = Array.from({ length: 33 }, (_, i) => `M${1600 + (i - 16) * 74} 112 L${1600 + (i - 16) * 190} 570`).join(' ');
+  const tufts = Array.from({ length: 40 }, (_, i) => `M${i * 83 + 20} ${64 + (i * 37) % 26} l-7 -17 M${i * 83 + 20} ${64 + (i * 37) % 26} l1 -21 M${i * 83 + 20} ${64 + (i * 37) % 26} l9 -15`).join(' ');
+  return wrap(3200, 570, `
+    <path d="M-20 590 V34 C300 4 620 40 960 22 C1300 4 1500 34 1840 20 C2200 4 2520 42 2860 18 C3000 8 3120 20 3220 30 V590 Z" fill="#a3ad5e"/>
+    <path d="${tufts}" stroke="#6f7a3a" stroke-width="5"/>
+    <path d="M-20 590 V112 C260 92 560 124 900 108 C1300 92 1700 126 2100 108 C2500 92 2900 122 3220 106 V590 Z" fill="#b0793f"/>
+    <path d="${furrows}" stroke="#8d5a2b" stroke-width="7"/>`, 9);
+};
 
 /* ---------- иконки 64×64 ---------- */
 
@@ -190,14 +89,10 @@ function draw(name: string): string {
   const [, hero, part] = /^(.+)_(idle|arm|body|head|mouth|lids)$/.exec(name) ?? [];
   const man = hero && part ? crowd(hero, part) : null;
   if (man) return man;
-  if (PLACES[name]) return PLACES[name]();
   if (name === 'map_face') return mapFace();
-  if (name === 'bg_patron') return yard();
-  if (name === 'bg_1') return studio();
-  if (name === 'bg_2') return cabinet();
-  if (name === 'podium') return podium();
-  if (name === 'podium_barrier') return booth();
   if (name === 'boom') return boom();
+  if (name === 'gauge_stand') return stand();
+  if (name === 'map_field') return field();
   return icon('<rect x="8" y="8" width="48" height="48" rx="10" fill="#e4b05c"/><path d="M24 25 C24 16 40 16 40 26 C40 33 32 32 32 39 M32 47 V48" stroke-width="5"/>');
 }
 

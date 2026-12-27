@@ -1,7 +1,9 @@
 // Тексты игры. Реплики героев выдуманы. Всё, что было на самом деле, лежит отдельно и с источниками:
 // карточки дел в cards.ts, «Було чи вигадали?» в quotes.ts.
-import type { BonusId, EventId } from '../game/state.ts';
-import type { RegionId } from './balance.ts';
+import type { Find, Heat } from '../game/field.ts';
+import type { MedalId } from '../game/medals.ts';
+import type { BonusId, EndingId, EventId } from '../game/state.ts';
+import type { RegionId, StepId } from './balance.ts';
 import type { RowKind } from './scenes.ts';
 
 /** Единицы сцен, намеренно без склонений: «1 кілопотуг», «2 кілопотуг».
@@ -47,7 +49,13 @@ export interface SceneText {
   /** После первой плёнки: за шлагбаумом пусто, говорит телефон. */
   gone?: { hello: string; phrases: string[]; onBonus: string[] };
   bonuses: Partial<Record<OwnBonus, string>>;
+  /** Как он появляется, если не выходит на трибуну. */
+  enter?: Entrance;
 }
+
+/** ready — кнопка цели, top — над именем на завесе, done — подпись у цели, когда он уже открыт. */
+export interface Entrance { ready: string; top: string; done: string }
+export const PODIUM: Entrance = { ready: 'Випустити до трибуни', top: 'На трибуну виходить', done: 'Уже на трибуні' };
 
 export const SCENE_TEXTS: SceneText[] = [
   {
@@ -323,6 +331,10 @@ export const SCENE_TEXTS: SceneText[] = [
           'Це не костюм. Не питайте.',
         ],
       },
+      guest: {
+        name: 'Патрон у кадрі',
+        said: ['Песик у кадрі. Рейтинг уже гавкає.'],
+      },
     },
   },
   {
@@ -426,10 +438,15 @@ export const SCENE_TEXTS: SceneText[] = [
           'Ще один. Тепер точно всі наші.',
         ],
       },
+      guest: {
+        name: 'Арестович у студії',
+        said: ['Прийшов зі своїм кріслом. І з маркером.'],
+      },
     },
   },
   {
     hero: 'ТЦК',
+    enter: { ready: 'Впустити бус у двір', top: 'У двір заїжджає', done: 'Уже у дворі' },
     whom: 'ТЦК',
     whose: 'ТЦК',
     place: 'Бус, планшет, план',
@@ -528,6 +545,10 @@ export const SCENE_TEXTS: SceneText[] = [
         name: 'Соціальна підтримка',
         said: ['ТЦК та СП. Згадали про останні дві букви.'],
       },
+      guest: {
+        name: 'Сюжет про ТЦК',
+        said: ['Приїхав телемарафон. Усі раптом чемні.'],
+      },
     },
   },
   {
@@ -622,11 +643,16 @@ export const SCENE_TEXTS: SceneText[] = [
           'Цей більший. У ньому попередній.',
         ],
       },
+      guest: {
+        name: 'Зеленський з візитом',
+        said: ['Гість у залі. Дякую вже сказали.'],
+      },
     },
   },
   {
     // Речей он не произносит. Слова тут калькулятора и шлагбаума, поэтому и признаний в них нет.
     hero: 'Міндіч',
+    enter: { ready: 'Підійти до шлагбаума', top: 'За шлагбаумом сидить', done: 'Уже за шлагбаумом' },
     whom: 'Міндіча',
     whose: 'Міндіча',
     place: 'Шлагбаум, калькулятор, мовчання',
@@ -752,10 +778,15 @@ export const SCENE_TEXTS: SceneText[] = [
           'Ще поверх даху. І це не моє.',
         ],
       },
+      guest: {
+        name: 'Бус під шлагбаумом',
+        said: ['Бус стоїть. Шлагбаум думає.'],
+      },
     },
   },
   {
     hero: 'Кордони 91',
+    enter: { ready: 'Розгорнути мапу', top: 'На стіну вішають мапу', done: 'Уже на стіні' },
     whom: 'кордони 91-го',
     whose: 'на мапі',
     place: 'Мапа, трактори, шість областей',
@@ -820,14 +851,100 @@ export const SCENE_TEXTS: SceneText[] = [
   },
 ];
 
-/** Области на карте. title — заголовок карточки, what — «Повернути Харківщину», said — строка под картой. */
-export const REGION_TEXTS: Record<RegionId, { title: string; what: string; said: string }> = {
-  kharkiv: { title: 'Харківщина', what: 'Харківщину', said: 'Залізобетон. Стояв і стоїть.' },
-  zaporizhzhia: { title: 'Запоріжжя', what: 'Запоріжжя', said: 'Степ, соняхи, воля. Усе на місці.' },
-  kherson: { title: 'Херсонщина', what: 'Херсонщину', said: 'Кавуни дочекались.' },
-  donetsk: { title: 'Донеччина', what: 'Донеччину', said: 'Терикони, троянди, свої.' },
-  luhansk: { title: 'Луганщина', what: 'Луганщину', said: 'Сонце сходить тут. Знову наше.' },
-  crimea: { title: 'Крим', what: 'Крим', said: 'Море. Чайки. Кава на двох.' },
+/** Области на карте. title — заголовок карточки, what — «Розмінувати Харківщину», to — «Потяг на Харківщину»,
+ *  said — строка под картой. */
+export const REGION_TEXTS: Record<RegionId, { title: string; what: string; to: string; said: string }> = {
+  kharkiv: { title: 'Харківщина', what: 'Харківщину', to: 'на Харківщину', said: 'Залізобетон. Стояв і стоїть.' },
+  zaporizhzhia: { title: 'Запоріжжя', what: 'Запоріжжя', to: 'на Запоріжжя', said: 'Степ, соняхи, воля. Усе на місці.' },
+  kherson: { title: 'Херсонщина', what: 'Херсонщину', to: 'на Херсонщину', said: 'Кавуни дочекались.' },
+  donetsk: { title: 'Донеччина', what: 'Донеччину', to: 'на Донеччину', said: 'Терикони, троянди, свої.' },
+  luhansk: { title: 'Луганщина', what: 'Луганщину', to: 'на Луганщину', said: 'Сонце сходить тут. Знову наше.' },
+  crimea: { title: 'Крим', what: 'Крим', to: 'у Крим', said: 'Море. Чайки. Кава на двох.' },
+};
+export type RegionText = (typeof REGION_TEXTS)[RegionId];
+
+/** Три шага одной области. name — цель в списке, ready — когда хватает на всё, done и left — полоска после шага. */
+export const STEP_TEXTS: Record<StepId, { name: (region: RegionText) => string; ready: string; done: string; left: string }> = {
+  mines: { name: ({ what }) => `Розмінувати ${what}`, ready: 'Кликнути Патрона', done: 'Чисто. Можна ходити', left: 'лишились світло і потяг' },
+  light: { name: ({ to }) => `Світло ${to}`, ready: 'Увімкнути рубильник', done: 'Світло є. Сусіди плескають', left: 'лишився потяг' },
+  train: { name: ({ to }) => `Потяг ${to}`, ready: 'Відправити потяг', done: '', left: '' },
+};
+
+/** Поле с минами. Патрон отвечает на каждый нюх. */
+export const FIELD_TEXTS: { heat: Record<Heat, string>; said: Record<Find | Heat, string[]>; all: string; rest: string } = {
+  heat: { hot: 'гаряче', warm: 'тепло', cold: 'холодно' },
+  said: {
+    mine: ['Є. Далі робота саперів.', 'Знайшов. Прапорець на місце.', 'Ось вона. Не чіпаємо.'],
+    bone: ['Кісточка! Ще один нюх у подарунок.'],
+    boot: ['Черевик. Лівий. Правий десь служить.', 'Знову черевик. Пари немає.'],
+    can: ['Бляшанка. Сиру немає.', 'Порожня. Хтось встиг раніше.'],
+    hot: ['Гаряче. Ніс свербить.', 'Гаряче. Хвіст завмер.'],
+    warm: ['Тепло. Десь через клітинку.', 'Тепло. Нюхаю далі.'],
+    cold: ['Холодно. Тут сама трава.', 'Холодно. Зате метелик.'],
+  },
+  all: 'Чисто! З мене ніс, з вас сир.',
+  rest: 'Решту знайшов сам. За подвійний сир.',
+};
+
+/** Что кричат, когда поймал то, что летело мимо. */
+export const CATCH_TEXTS: Record<string, string> = {
+  fly_cheese: 'Сир!', fly_jar: 'Донат!', fly_coffee: 'Кава!', fly_paper: 'Довідка!', fly_envelope: 'Конверт!', fly_melon: 'Кавун!',
+};
+
+/** Круги. word — на табло, zero — когда оно дошло до нуля. */
+export const SEASONS = [
+  { word: 'неділі', zero: 'неділь' },
+  { word: 'місяці', zero: 'місяців' },
+  { word: 'роки', zero: 'років' },
+];
+
+/** В новом круге обещают уже не неділі. Записи голосов остаются как есть, меняются только слова в облачке. */
+export const inSeason = (text: string, season: number) => text.replace(/2-3 неділі/g, `2-3 ${SEASONS[season]!.word}`);
+
+/** Три концовки. how — чем заслужил, hint — как увидеть её в следующий раз. */
+export const ENDING_TEXTS: Record<EndingId, { title: string; how: string; hint: string }> = {
+  clean: { title: 'Кава в Криму', how: 'Папки віддав. Кава без присмаку.', hint: 'віддай НАБУ більшість папок і не чіпай важелів' },
+  tape: { title: 'Кава під запис', how: 'Диктофон теж замовив. Без цукру.', hint: 'частіше кажи «це монтаж», ніж віддавай папки' },
+  pause: { title: 'Кава на паузі', how: 'Офіціант сказав: тимчасово.', hint: 'тримай Конституцію на паузі 9 хвилин' },
+};
+
+/** Медали: название и за что. */
+export const MEDAL_TEXTS: Record<MedalId, { title: string; text: string }> = {
+  finger: { title: 'Розминка пальця', text: '100 кліків' },
+  tireless: { title: 'Палець без вихідних', text: '3000 кліків' },
+  very: { title: 'Дуже, дуже, дуже', text: '150 критів' },
+  catcher: { title: 'Ловець довідок', text: 'Зловити 10 речей на льоту' },
+  cheese: { title: 'Сирний магнат', text: 'Собачий нюх 50 рівня' },
+  flipchart: { title: 'Стрілка дійшла до стелі', text: 'Маркер і фліпчарт 50 рівня' },
+  beard: { title: 'Дочекався бороди', text: 'Обидва нові горизонти Арестовича' },
+  night: { title: 'Стрім уві сні', text: '8 годин ефіру без тебе' },
+  calm: { title: 'Дихаємо рівно', text: '3 хвилини без жодного кліку' },
+  promises: { title: 'Вірю кожному слову', text: 'Почути 23 обіцянки' },
+  tape: { title: 'Тримається на скотчі', text: 'Зсунути шкалу 12 разів в одного героя' },
+  costume: { title: 'Це не костюм', text: 'Обидва нові образи Зеленського' },
+  heat: { title: 'Чай, розетка, спокій', text: '50 пунктів незламності' },
+  chairs: { title: 'Сам собі експертна рада', text: 'Гість на три крісла 50 рівня' },
+  volunteers: { title: 'Без титрів', text: 'Волонтери 50 рівня' },
+  guests: { title: 'Спільний ефір', text: 'Покликати всіх гостей' },
+  buses: { title: 'Черга до обрію', text: '50 бусів' },
+  letters: { title: 'Дві останні букви', text: 'Згадати про соціальну підтримку' },
+  photos: { title: 'Стіна рукостискань', text: '10 історичних візитів' },
+  packages: { title: 'Пакет у пакеті', text: 'Обидва пакети допомоги' },
+  street: { title: 'Тиха вулиця', text: 'Усі п’ять папок «Династія»' },
+  nabu: { title: 'Чиста шухляда', text: 'Віддати НАБУ 5 папок' },
+  montage: { title: 'Режисер монтажу', text: '5 разів сказати «це монтаж»' },
+  temporary: { title: 'Тимчасово назавжди', text: 'Конституція на паузі 9 хвилин' },
+  vote: { title: 'Так і планували', text: 'Проголосувати й повернути, як було' },
+  // Без шуток.
+  memory: { title: 'Пам’ять', text: 'Промовчати всю хвилину мовчання' },
+  beaver: { title: 'Друг бобра', text: '3 зустрічі з бобром' },
+  debt: { title: 'Травневий борг', text: '2 рахунки за альтанку' },
+  facts: { title: 'Фактчекер', text: '7 правильних у «Було чи вигадали?»' },
+  shame: { title: 'Знизу постукали', text: 'Гідність з’їли до нуля' },
+  sapper: { title: 'Помічник Патрона', text: 'Тричі знайти всі міни самому' },
+  borders: { title: 'Кордони 1991 року', text: 'Повернути всі шість областей' },
+  coffees: { title: 'Три кави', text: 'Побачити всі три кінцівки' },
+  again: { title: 'Ще одне коло', text: 'Дожити до «2-3 місяців»' },
 };
 
 /** Имя бонуса у этого героя. */
@@ -876,6 +993,11 @@ export const TAPE_SAID = {
   montage: ['Це монтаж. І голос монтаж. І коробка.', 'Це нейромережа. Дуже стара.', 'Плівка якась не така. Гучна.'],
 };
 
+/** Слова на вещах вокруг героев: таблички Зеленского, вывеска и билборд ТЦК. */
+export const DECOR_TEXTS = {
+  veryBig: 'Дуже', very: 'дуже', potuzhno: 'потужно', tck: 'ТЦК', sp: 'та СП', choose: 'Обери сам', chosen: 'Обрали за тебе',
+};
+
 /** Слова на циферблате, от пустой шкалы до полной. */
 export const GAUGE_WORDS = ['кволо', 'бадьоро', 'потужно', 'дуже потужно'];
 
@@ -883,8 +1005,6 @@ export const T = {
   title: 'Потужнометр',
   timerTop: 'До перемоги',
   timerNumber: '2-3',
-  timerWord: 'неділі',
-  timerZero: 'неділь',
   heap: 'купа',
   nezlamnist: 'незламність',
   hidnist: 'гідність',
@@ -905,14 +1025,10 @@ export const T = {
   level: 'Рівень',
   max: 'Максимум',
   open: 'Відкрити',
-  goalReady: 'Випустити до трибуни',
-  goalReadyMap: 'Розгорнути мапу',
-  goalReadySilent: 'Підійти до шлагбаума',
   goalTakes: (hero: string) => `Коштує весь баланс. ${hero} і прокачка лишаються, фармлять далі.`,
-  goalDone: 'Уже на трибуні',
-  regionOpen: 'Повернути',
-  regionReady: 'Просунути кордон',
-  regionTakes: 'Коштує всі три види очок. Клік на мапі ×1,4.',
+  guestDoes: (times: string, whose: string) => `Автофарм ×${times} тут і в ${whose}`,
+  guestShort: (times: string) => `Сам ×${times} в обох`,
+  regionTakes: 'Три кроки на область. З кожним клік на мапі сильніший.',
   mapDone: 'Кордони 1991 року',
   mapDoneSum: 'Усе на місці. Кава ще гаряча',
   legacyHint: 'Кожен рівень тут: +1% до кліку',
@@ -925,9 +1041,6 @@ export const T = {
   shifted: 'Було потужно. Стало замало',
   full: 'Зашкалює',
 
-  curtainTop: 'На трибуну виходить',
-  curtainTopMap: 'На стіну вішають мапу',
-  curtainTopSilent: 'За шлагбаумом сидить',
   curtainSilent: 'Підозрюваний, не засуджений. Далі все «за версією слідства».',
   curtainClick: 'Один клік =',
   curtainTimes: (times: string) => `у ${times} сильніше за старий`,
@@ -946,8 +1059,9 @@ export const T = {
   regionLast: 'Усі шість. Можна видихнути',
   regionButton: 'Далі',
 
-  finalTitle: 'Кава в Криму',
-  finalText: '«2-3 неділі» нарешті минули.',
+  finalText: (word: string) => `«2-3 ${word}» нарешті минули.`,
+  finalWhich: (n: number, all: number) => `Кінцівок знайдено: ${n} з ${all}`,
+  finalHint: (title: string, hint: string) => `«${title}»: ${hint}.`,
   finalReal: 'Насправді вони тривали',
   finalPromised: 'Скільки разів їх обіцяли',
   finalClicks: 'Ти клікнув',
@@ -956,7 +1070,39 @@ export const T = {
   finalRecorded: 'Диктофон записав',
   finalPaused: 'Конституція стояла на паузі',
   finalQuiz: 'Відрізнив правду від вигадки',
-  finalButton: 'Ще 2-3 неділі',
+  finalMedals: 'Медалі',
+  finalButton: (season: number, word: string) => `${['Друге', 'Третє', 'Ще одне'][season]} коло: «2-3 ${word}»`,
+  finalNote: (times: string) => `Усе з нуля, але в ${times} сильніше. Медалі лишаються.`,
+  finalSame: 'Усе з нуля. Медалі лишаються.',
+  finalStay: 'Лишитись на мапі',
+
+  share: 'Похвалитись',
+  shareSaving: 'Малюємо…',
+  shareSaved: 'Картинку збережено',
+  shareText: (word: string, time: string) => `Мої «2-3 ${word}» тривали ${time}. А твої?`,
+  shareTitle: (word: string) => `Мої «2-3 ${word}» тривали`,
+  sharePromised: ['обіцянка', 'обіцянки', 'обіцянок'] as const,
+  shareClicks: ['клік', 'кліки', 'кліків'] as const,
+  shareMedals: ['медаль', 'медалі', 'медалей'] as const,
+
+  medals: 'Медалі',
+  medalsCount: (n: number, all: number) => `Є ${n} з ${all}`,
+  medalsNote: 'Кожна дає +1% до кліку в усіх героїв.',
+  medalNew: (title: string) => `Медаль «${title}»`,
+  medalsNew: (n: number) => `Нових медалей: ${n}`,
+  medalsWhere: 'Усі лежать у меню. Клік трохи сильніший.',
+  medalGain: '+1% до кліку',
+
+  catch: 'Лови!',
+  caught: 'Кліки ',
+
+  fieldTitle: 'Патрон шукає міни',
+  fieldRule: 'Тисни на горбок, Патрон понюхає. Гаряче: міна поруч.',
+  fieldFound: (n: number, all: number) => `Знайдено ${n} з ${all}`,
+  fieldTries: (n: number) => `Нюхів: ${n}`,
+  fieldSkip: 'Патрон сам упорається',
+  fieldDone: 'Йдемо далі',
+  fieldReal: 'У житті: не підходь, не чіпай, 101 набирай.',
 
   soundOn: 'Звуки увімкнено',
   soundOff: 'Звуки вимкнено',
@@ -1040,5 +1186,5 @@ export const T = {
   shashlykDoes: 'Дохід ×3 на хвилину.',
 };
 
-/** Считается обещанием, если в реплике названы те самые неділі. */
-export const isPromise = (phrase: string) => /неділ|недел/i.test(phrase);
+/** Считается обещанием, если в реплике названы те самые неділі. В новых кругах это місяці и роки. */
+export const isPromise = (phrase: string) => /неділ|недел|2-3 (місяці|роки)/i.test(phrase);

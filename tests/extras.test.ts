@@ -1,0 +1,370 @@
+// Поле с минами, подарки, гости, медали, концовки, круги, вещи вокруг героя. Запуск: npm test
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { test } from 'node:test';
+import * as B from '../src/data/balance.ts';
+import { artsOf, decorOf, RUNGS } from '../src/data/decor.ts';
+import { SCENES } from '../src/data/scenes.ts';
+import { CATCH_TEXTS, ENDING_TEXTS, FIELD_TEXTS, inSeason, isPromise, MEDAL_TEXTS, SCENE_TEXTS, SEASONS, STEP_TEXTS } from '../src/data/texts.ts';
+import { buy, catchIt, click, offline, openingSummary, openNext, takeStep, tick } from '../src/game/actions.ts';
+import { callMontage, giveToNabu, passLaw } from '../src/game/cases.ts';
+import { autoIncome, autoRate, force, guestOf, maxLevel, nextNeed, unit } from '../src/game/economy.ts';
+import { ENDINGS, endingOf, lastSeason, markEnding, newSeason } from '../src/game/endings.ts';
+import { startEvent, tickEvents } from '../src/game/events.ts';
+import { clearField, heatAt, isDone, newField, sniff, type Field, type Find } from '../src/game/field.ts';
+import { MEDALS, newMedals } from '../src/game/medals.ts';
+import { deserialize, serialize } from '../src/game/save.ts';
+import { newGame, type GameState } from '../src/game/state.ts';
+import { placeholder } from '../src/ui/placeholders.ts';
+import { power, short } from '../src/ui/format.ts';
+import { A, ALL, close, count, D, IDS, K, M, N, P, pay, row, seeded, upTo, W, Z } from './help.ts';
+
+/* ---------- поле ---------- */
+
+/** Поле, где находки лежат по этим клеткам, остальное пусто. */
+function fieldWith(finds: Partial<Record<number, Find>>): Field {
+  return { ...newField(seeded()), cells: Array.from({ length: B.FIELD.cols * B.FIELD.rows }, (_, i) => ({ find: finds[i] ?? null, open: false })) };
+}
+
+test('поле: на нём ровно столько мин, косточек и хлама, сколько задумано, и каждый раз по-новому', () => {
+  const places = new Set<string>();
+  const random = seeded(7);
+  for (let i = 0; i < 200; i++) {
+    const { cells, tries, found } = newField(random);
+    const finds = cells.map(({ find }) => find);
+    assert.equal(cells.length, B.FIELD.cols * B.FIELD.rows);
+    assert.deepEqual([count(finds, 'mine'), count(finds, 'bone'), count(finds, 'boot') + count(finds, 'can')], [B.FIELD.mines, B.FIELD.bones, B.FIELD.junk]);
+    assert.ok(cells.every(({ open }) => !open) && tries === B.FIELD.tries && found === 0);
+    places.add(finds.join());
+  }
+  assert.ok(places.size > 190);
+});
+
+test('поле: мина попытки не стоит, косточка её добавляет, остальное тратит', () => {
+  const field = fieldWith({ 0: 'mine', 1: 'bone', 2: 'boot', 3: 'can', 19: 'mine', 18: 'mine' });
+  const { tries } = field;
+  assert.equal(sniff(field, 0), 'mine');
+  assert.deepEqual([field.found, field.tries], [1, tries]);
+  assert.equal(sniff(field, 0), null, 'второй раз в ту же ямку не лезут');
+  assert.equal(sniff(field, 1), 'bone');
+  assert.equal(field.tries, tries + 1);
+  assert.deepEqual([sniff(field, 2), sniff(field, 3), sniff(field, 4)], ['boot', 'can', 'nothing']);
+  assert.equal(field.tries, tries - 2);
+  assert.equal(sniff(field, 99), null);
+});
+
+test('поле: подсказка зависит от ближайшей ненайденной мины и меняется, когда её нашли', () => {
+  // 5 клеток в ряду. Мины в левом верхнем углу и в правом нижнем.
+  const field = fieldWith({ 0: 'mine', 19: 'mine' });
+  assert.deepEqual([1, 5, 6].map((at) => heatAt(field, at)), ['hot', 'hot', 'hot'], 'по диагонали тоже рядом');
+  assert.deepEqual([2, 7, 12].map((at) => heatAt(field, at)), ['warm', 'warm', 'warm']);
+  assert.equal(heatAt(field, 15), 'cold');
+  sniff(field, 0);
+  assert.deepEqual([1, 6, 12].map((at) => heatAt(field, at)), ['cold', 'cold', 'warm']);
+});
+
+test('поле: проиграть нельзя, а награда зависит от того, сколько нашёл сам', () => {
+  for (const mine of [0, 1, B.FIELD.mines]) {
+    const s = upTo(D);
+    s.minute = 9000;
+    pay(s);
+    takeStep(s);
+    const before = { balance: s.balance, earned: s.scenes[D]!.earned, nezlamnist: s.nezlamnist };
+    const field = newField(seeded(3));
+    const mines = field.cells.flatMap(({ find }, i) => (find === 'mine' ? [i] : []));
+    const empty = field.cells.flatMap(({ find }, i) => (find === null ? [i] : []));
+    mines.slice(0, mine).forEach((at) => sniff(field, at));
+    for (const at of empty) if (!isDone(field)) sniff(field, at);
+    assert.ok(isDone(field));
+    const { money, points } = clearField(s, field);
+    const share = mine / B.FIELD.mines;
+    close(money, 9000 * B.FIELD.minutes * share);
+    assert.equal(points, Math.round(nextNeed(upTo(D), 'nezlamnist') * B.FIELD.reward * share));
+    close(s.balance, before.balance + money);
+    close(s.nezlamnist, before.nezlamnist + points);
+    assert.equal(s.stats.fields, share === 1 ? 1 : 0);
+  }
+  const lazy = upTo(D);
+  lazy.minute = 9000;
+  assert.deepEqual(clearField(lazy, null), { money: 0, points: 0 }, 'всё сделал Патрон — награды нет, но и беды нет');
+});
+
+test('поле: у каждой находки и подсказки есть слова', () => {
+  for (const key of ['mine', 'bone', 'boot', 'can', 'hot', 'warm', 'cold'] as const) assert.ok(FIELD_TEXTS.said[key].length && FIELD_TEXTS.said[key].every(Boolean), key);
+  assert.ok(FIELD_TEXTS.all && FIELD_TEXTS.rest && FIELD_TEXTS.heat.hot && FIELD_TEXTS.heat.warm && FIELD_TEXTS.heat.cold);
+  for (const { id } of B.STEPS) assert.ok(STEP_TEXTS[id].ready && STEP_TEXTS[id].name({ title: '', what: 'х', to: 'на х', said: '' }));
+});
+
+/* ---------- подарки с крыльями ---------- */
+
+/** На каких секундах пролетает подарок. */
+function flights(s: GameState, seconds: number, random = seeded(5)): number[] {
+  const at: number[] = [];
+  for (let t = 1; t <= seconds; t++) {
+    tick(s, 1);
+    for (const { what } of tickEvents(s, 1, false, random)) if (what === 'fly') at.push(t);
+  }
+  return at;
+}
+
+test('подарок летит уже у Патрона: первый на 50-й секунде, дальше раз в минуту-две', () => {
+  const at = flights(newGame(), 5000);
+  assert.equal(at[0], B.CATCH.first);
+  assert.ok(at.length > 30);
+  at.slice(1).forEach((t, i) => {
+    const pause = t - at[i]! - B.CATCH.flight;
+    assert.ok(pause >= B.CATCH.every[0] - 1 && pause <= B.CATCH.every[1] + 1, `${pause} с`);
+  });
+});
+
+test('подарок ждёт, пока открыта карточка, и не летит в хвилину мовчання', () => {
+  const s = upTo(K);
+  for (let t = 0; t < 500; t++) assert.deepEqual(tickEvents(s, 1, true, Math.random), []);
+  s.events.flyIn = 0.5;
+  startEvent(s, 'silence', Math.random);
+  for (let t = 1; t < B.SILENCE.seconds; t++) assert.deepEqual(tickEvents(s, 1, false, Math.random), []);
+  assert.ok(tickEvents(s, 1, false, Math.random).every(({ what }) => what !== 'fly'));
+  assert.deepEqual(tickEvents(s, 1, false, Math.random).map(({ what }) => what), ['fly']);
+});
+
+test('поймал: клики вдвое сильнее на 12 секунд, автофарм прежний', () => {
+  const s = upTo(A);
+  s.scenes[A]!.levels = { auto: 3 };
+  const [plain, auto] = [click(s, () => 1).gain, autoIncome(s, A)];
+  catchIt(s);
+  close(click(s, () => 1).gain, plain * B.CATCH.mult);
+  assert.equal(autoIncome(s, A), auto);
+  tickEvents(s, B.CATCH.seconds - 1, true, Math.random);
+  close(click(s, () => 1).gain, plain * B.CATCH.mult);
+  tickEvents(s, B.CATCH.seconds, false, Math.random);
+  close(click(s, () => 1).gain, plain);
+  assert.equal(s.stats.caught, 1);
+});
+
+/* ---------- гости ---------- */
+
+test('гость: и он, и хозяин фармят в полтора раза чаще, остальные как прежде', () => {
+  const s = upTo(D);
+  const hosts = SCENES.flatMap(({ guest }, i) => (guest ? [i] : []));
+  assert.deepEqual(hosts, [Z, M, K, W, N]);
+  for (const host of hosts) {
+    const from = SCENES.findIndex(({ id }) => id === SCENES[host]!.guest);
+    assert.ok(from >= 0 && from < host, 'в гости ходят только те, кого уже открыли');
+    s.scenes.forEach((scene) => { delete scene.levels.guest; });
+    const before = ALL.slice(0, D).map((i) => autoRate(s, i));
+    assert.equal(guestOf(s, host), -1);
+    s.balance = 1e40;
+    assert.ok(buy(s, host, row(host, 'guest')));
+    assert.equal(guestOf(s, host), from);
+    before.forEach((rate, i) => close(autoRate(s, i), rate * (i === host || i === from ? B.GUEST_MULT : 1)));
+    assert.equal(buy(s, host, row(host, 'guest')), false, 'второй раз не зовут');
+  }
+});
+
+/* ---------- медали ---------- */
+
+test('медали: у каждой название, картинка и достижимое условие', () => {
+  assert.equal(new Set(MEDALS.map(({ id }) => id)).size, MEDALS.length);
+  assert.deepEqual(MEDALS.map(({ id }) => id).sort(), Object.keys(MEDAL_TEXTS).sort());
+  assert.equal(new Set(Object.values(MEDAL_TEXTS).map(({ title }) => title)).size, MEDALS.length);
+  assert.deepEqual(newMedals(newGame()), [], 'в новой игре наград нет');
+  // Кто прошёл всё и попробовал всё, получает все медали.
+  const s = upTo(D);
+  s.scenes.forEach((scene, i) => { for (const def of SCENES[i]!.rows) scene.levels[def.kind] = Math.min(50, maxLevel(def)); });
+  s.scenes[0]!.shifts = 12;
+  s.regions = B.REGIONS.length;
+  s.season = 1;
+  s.endings = [...ENDINGS];
+  s.levers.lawUsed = true;
+  s.quiz.right = 7;
+  s.cases.items = [...Array(5).fill({ kind: 'dynasty', status: 'seized' }), ...Array(5).fill({ kind: 'carthage', status: 'montage' })];
+  Object.assign(s.stats, {
+    clicks: 3000, crits: 150, caught: 10, promises: 23, away: 8 * 3600, still: 180, paused: 540, silences: 1, beavers: 3, bills: 2, fields: 3, shamed: true,
+  });
+  const got = newMedals(s).map(({ id }) => id);
+  assert.deepEqual(MEDALS.map(({ id }) => id).filter((id) => !got.includes(id)), []);
+  assert.deepEqual(newMedals(s), [], 'дважды одну не дают');
+});
+
+test('медаль прибавляет 1% к клику у всех героев и остаётся, даже если условие пропало', () => {
+  const s = upTo(M);
+  const before = ALL.slice(0, M + 1).map((i) => force(s, i));
+  s.stats.clicks = 100;
+  assert.deepEqual(newMedals(s).map(({ id }) => id), ['finger']);
+  before.forEach((f, i) => close(force(s, i), f * (1 + B.MEDAL_MULT)));
+  s.stats.clicks = 0;
+  assert.deepEqual([newMedals(s).length, s.medals], [0, ['finger']]);
+});
+
+test('медали за тишину и ночной эфир считаются по самому долгому разу', () => {
+  const s = upTo(Z);
+  tick(s, 100);
+  click(s, () => 1);
+  tick(s, 40);
+  assert.equal(s.stats.still, 100);
+  offline(s, 9 * 3600);
+  assert.equal(s.stats.away, 0, 'без «Стріму 24/7» эфира не было');
+  s.scenes[A]!.levels.offline = 1;
+  offline(s, 9 * 3600);
+  assert.equal(s.stats.away, B.OFFLINE_MAX_HOURS * 3600);
+});
+
+/* ---------- концовки и круги ---------- */
+
+test('концовка зависит от плёнок и рычагов', () => {
+  const play = (change: (s: GameState) => void) => { const s = upTo(D); change(s); return endingOf(s); };
+  const tapes = (...status: GameState['cases']['items'][0]['status'][]) => (s: GameState) => {
+    s.cases.items = status.map((one) => ({ kind: 'dynasty', status: one }));
+  };
+  assert.equal(play(() => {}), 'clean', 'папок не брал');
+  assert.equal(play(tapes('quiet', 'quiet')), 'clean', 'плёнок ещё не было');
+  assert.equal(play(tapes('seized', 'seized', 'montage')), 'clean');
+  assert.equal(play(tapes('seized', 'montage')), 'clean', 'поровну — прощается');
+  assert.equal(play(tapes('seized', 'montage', 'tape')), 'tape', 'не ответил — тоже ответ');
+  assert.equal(play((s) => { s.levers.lawUsed = true; }), 'tape');
+  assert.equal(play((s) => { s.levers.lawUsed = true; s.stats.paused = B.ENDING_PAUSED; }), 'pause');
+  assert.equal(play((s) => { s.stats.paused = B.ENDING_PAUSED - 1; }), 'clean');
+});
+
+test('все три концовки можно получить настоящими ответами', () => {
+  for (const [ending, answer] of [['clean', giveToNabu], ['tape', (_: GameState, item: Parameters<typeof callMontage>[0]) => callMontage(item)]] as const) {
+    const s = upTo(N);
+    s.balance = 1e40;
+    for (let i = 0; i < 3; i++) buy(s, N, row(N, 'dynasty'));
+    for (let t = 0; t < 1000; t++) tick(s, 1);
+    for (const item of s.cases.items) answer(s, item);
+    pay(s);
+    assert.ok(openNext(s));
+    assert.equal(markEnding(s), ending);
+    markEnding(s);
+    assert.deepEqual(s.endings, [ending], 'одна и та же второй раз не считается');
+  }
+  assert.deepEqual(Object.keys(ENDING_TEXTS).sort(), [...ENDINGS].sort());
+  assert.equal(B.ENDING_PAUSED % B.PAUSE.seconds, 0, 'пауз до концовки целое число');
+});
+
+test('новый круг: всё с нуля и сильнее, а медали, концовки и отвеченные вопросы остаются', () => {
+  const s = upTo(D);
+  Object.assign(s, { regions: B.REGIONS.length, medals: ['finger', 'again'], endings: ['tape'], free: true });
+  s.quiz = { next: 3, asked: ['a', 'b'], right: 1 };
+  passLaw(s);
+  const next = newSeason(s);
+  const { season, medals, endings, quiz, ...rest } = next;
+  const { season: _, medals: __, endings: ___, quiz: ____, ...fresh } = newGame();
+  assert.deepEqual(rest, fresh);
+  assert.deepEqual([season, medals, endings, quiz], [1, ['finger', 'again'], ['tape'], { next: B.QUIZ.every, asked: ['a', 'b'], right: 1 }]);
+  close(click(next, () => 1).gain, B.SEASON_MULT[1] * (1 + 2 * B.MEDAL_MULT));
+  assert.equal(newSeason(newSeason(next)).season, lastSeason, 'после «2-3 років» снова «2-3 роки»');
+  assert.deepEqual([B.SEASON_MULT.length, SEASONS.length], [3, 3]);
+  assert.deepEqual(deserialize(serialize(next, 0), 0)!.state, next);
+});
+
+test('завеса обещает ровно то, что выйдет: и во втором круге, и с медалями', () => {
+  for (const season of [0, 1, 2]) {
+    const s = upTo(Z);
+    Object.assign(s, { season, medals: ['finger', 'very', 'tape'] });
+    const { times, oldClick } = openingSummary(s);
+    pay(s);
+    assert.ok(openNext(s));
+    close((click(s, () => 1).gain * unit(M)) / (oldClick * unit(Z)), times);
+  }
+});
+
+test('в новом круге обещают уже не неділі', () => {
+  assert.equal(inSeason('Ще 2-3 неділі.', 0), 'Ще 2-3 неділі.');
+  assert.equal(inSeason('Ще 2-3 неділі. Максимум 2-3 неділі.', 1), 'Ще 2-3 місяці. Максимум 2-3 місяці.');
+  assert.ok(isPromise(inSeason('Ще 2-3 неділі.', 1)) && isPromise(inSeason('Ще 2-3 неділі.', 2)));
+});
+
+/* ---------- вещи вокруг героя и картинки ---------- */
+
+const files = new Set(readdirSync(new URL('../assets/sprites/', import.meta.url)).map((name) => name.replace(/\.\w+$/, '')));
+const question = placeholder('такого рисунка нет');
+/** Есть файл или рисунок кодом, а не знак вопроса. */
+const drawn = (name: string) => files.has(name) || placeholder(name) !== question;
+
+/** Игра, где у сцены index все строки прокачаны до lvl. */
+function grown(index: number, lvl: number): GameState {
+  const s = upTo(D);
+  for (const def of SCENES[index]!.rows) s.scenes[index]!.levels[def.kind] = Math.min(lvl, maxLevel(def));
+  const houses = s.scenes[N]!.levels.dynasty ?? 0;
+  s.cases.items = Array.from({ length: houses }, (_, i) => ({ kind: 'dynasty', status: i % 2 ? 'seized' : 'quiet' }));
+  return s;
+}
+
+test('у каждой картинки игры есть файл или рисунок', () => {
+  const names = [
+    ...ALL.flatMap((i) => [...artsOf(i), SCENES[i]!.background, SCENES[i]!.podium ?? 'podium', SCENES[i]!.flies, ...SCENES[i]!.rows.map(({ icon }) => icon)]),
+    ...MEDALS.map(({ icon }) => icon), 'medal', 'seal', 'cafe_table', 'gauge_stand', 'boom', 'map_face', 'map_light', 'cardboard', 'bg_field',
+    ...['mound', 'hole', 'found', 'bone', 'boot', 'can', 'sign'].map((name) => `mine_${name}`),
+    ...B.REGIONS.map(({ id }) => `emblem_${id}`), ...ENDINGS.map((id) => `final_${id}`),
+    ...['news', 'blackout', 'shashlyk', 'beaver', 'candle'].map((name) => `event_${name}`),
+    ...[...Object.keys(B.FOLDERS), ...B.PETTY_IDS].map((name) => `case_${name}`),
+    ...['potuzhnist', 'nezlamnist', 'hidnist'].map((name) => `icon_${name}`), 'tray_recorder', 'tray_quiz', 'lever_pause', 'lever_cardboard',
+  ];
+  assert.deepEqual([...new Set(names)].filter((name) => !drawn(name)), []);
+  assert.equal(drawn('такого рисунка нет'), false);
+});
+
+test('у каждого героя и образа есть части для анимации', () => {
+  for (const { hero, looks = [] } of SCENES) {
+    for (const part of ['idle', 'head', 'body', 'arm']) assert.ok(files.has(`${hero}_${part}`), `${hero}_${part}`);
+    // Образ может взять у героя голову или тело, но хоть что-то у него должно быть своё.
+    for (const look of looks) assert.ok([...files].some((name) => name.startsWith(`${look}_`)), look);
+  }
+});
+
+test('вещи: каждая стоит на своём месте, купленное видно, на телефоне тоже', () => {
+  for (const i of ALL) {
+    let most = 0;
+    for (const lvl of [0, ...RUNGS]) {
+      const props = decorOf(grown(i, lvl), i);
+      const name = `${IDS[i]} ${lvl}`;
+      assert.equal(new Set(props.map(({ id }) => id)).size, props.length, `${name}: два одинаковых места`);
+      for (const prop of props) assert.ok(prop.at || prop.phone || prop.table, `${name}: ${prop.id} негде стоять`);
+      for (const { at, phone } of props) for (const spot of [at, phone]) assert.ok(!spot || (spot.every(Number.isFinite) && spot[2] > 0), name);
+      // Гость приходит в своём нынешнем образе: его портрет и так на экране.
+      assert.deepEqual(props.map(({ art }) => art).filter((art) => !artsOf(i).has(art) && !art.endsWith('_idle')), [], `${name}: не загружено заранее`);
+      if (lvl <= 15) assert.ok(props.length >= most, `${name}: вещей стало меньше`);
+      most = Math.max(most, props.length);
+    }
+    // Стрелка Арестовича рисуется отдельно, остальное — вещи.
+    const [before, after] = [0, 15].map((lvl) => decorOf(grown(i, lvl), i));
+    assert.ok(after!.length >= before!.length + 4, `${IDS[i]}: прокачка почти не видна`);
+    assert.ok(after!.filter(({ phone, table }) => phone || table).length >= 2, `${IDS[i]}: на телефоне пусто`);
+  }
+});
+
+test('ТЦК: машины отдельно от людей, у каждого образа свои', () => {
+  const cars = (look: number) => {
+    const s = grown(K, 15);
+    s.scenes[K]!.levels.dash = look;
+    return decorOf(s, K).map(({ art }) => art).filter((art) => /^tck_/.test(art)).sort();
+  };
+  assert.deepEqual([0, 1, 2].map(cars), [[], ['tck_van'], ['tck_police_left', 'tck_police_right']]);
+});
+
+test('дома «Династії» под арестом стоят с печатью', () => {
+  const houses = decorOf(grown(N, 5), N).filter(({ art }) => art.startsWith('house_'));
+  assert.equal(houses.length, 5);
+  assert.equal(houses.filter(({ sealed }) => sealed).length, 2);
+});
+
+test('у каждого подарка есть слово, у каждой сцены свой', () => {
+  for (const { id, flies } of SCENES) assert.ok(CATCH_TEXTS[flies], id);
+  assert.ok(SCENE_TEXTS[P]!.phrases.length);
+});
+
+/* ---------- большие числа ---------- */
+
+test('большие числа названы словами до дециліонів, дальше степень', () => {
+  const said = (n: number) => [short(n), power(n)].map((text) => text.replaceAll('\u00a0', ' '));
+  assert.deepEqual(said(2.5e24), ['2,5 сптлн', '2,5 сптлн']);
+  assert.deepEqual(said(14e27), ['14 октлн', '14 октлн']);
+  assert.deepEqual(said(140e30), ['140 нонлн', '140 нонлн']);
+  assert.deepEqual(said(9e33), ['9 дцлн', '9 дцлн']);
+  assert.deepEqual(said(1.5e37), ['1,5·10^37', '1,5·10^37']);
+  // Округление не оставляет «1000 тис.» вместо миллиона.
+  assert.deepEqual([999_400, 999_600, 999.6e6].map((n) => said(n)[0]), ['999 тис.', '1 млн', '1 млрд']);
+  for (let e = 0; e < 40; e++) for (const text of said(9.996 * 10 ** e)) assert.ok(text.length <= 10 && !/NaN|undefined|e\+/.test(text), text);
+});

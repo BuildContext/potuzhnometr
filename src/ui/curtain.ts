@@ -1,8 +1,8 @@
 // Переход: завеса закрывается, показывает, что игрок получил, и открывает нового героя.
-import { SCENE_TEXTS, T, UNITS } from '../data/texts.ts';
+import { PODIUM, SCENE_TEXTS, T, UNITS } from '../data/texts.ts';
 import type { openingSummary } from '../game/actions.ts';
 import { portrait, SCENES } from '../data/scenes.ts';
-import { isMap, unit } from '../game/economy.ts';
+import { unit } from '../game/economy.ts';
 import { art } from './art.ts';
 import { calm, h } from './dom.ts';
 import { plural, power, short } from './format.ts';
@@ -40,7 +40,7 @@ export class Curtain {
       h('li', {}, h('b', {}, big), h('span', {}, small));
     this.button = h('button', { class: 'curtain__go', type: 'button' }, T.curtainButton);
     this.card.replaceChildren(
-      h('p', { class: 'curtain__top' }, isMap(next) ? T.curtainTopMap : SCENES[next]!.silent ? T.curtainTopSilent : T.curtainTop),
+      h('p', { class: 'curtain__top' }, (newText.enter ?? PODIUM).top),
       h('h2', {}, newText.hero),
       SCENES[next]!.silent ? h('p', { class: 'curtain__note' }, T.curtainSilent) : '',
       h('ul', {},

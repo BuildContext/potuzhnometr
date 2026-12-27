@@ -31,6 +31,17 @@ const PARTNERS = SCENES.findIndex(({ id }) => id === 'partners');
 /** Папки, которые ещё при деле. За арестованные уже не платят. */
 export const heldCases = (state: GameState) => state.cases.items.filter((item) => item.status !== 'seized');
 
+/** Кто к кому может прийти: номера сцен. */
+const VISITS = SCENES.flatMap(({ guest }, host) => (guest ? [{ host, from: SCENES.findIndex(({ id }) => id === guest) }] : []));
+
+/** Кто сейчас в гостях у этой сцены. −1 — никого не звали. */
+export const guestOf = (state: GameState, host: number) =>
+  state.scenes[host] && level(state.scenes[host], 'guest') > 0 ? VISITS.find((visit) => visit.host === host)!.from : -1;
+
+/** Герой в гостях или с гостем фармит чаще. Если и то и другое, прибавки перемножаются. */
+export const visitMult = (state: GameState, index: number) => VISITS.reduce((mult, { host, from }) =>
+  mult * ((host === index || from === index) && guestOf(state, host) >= 0 ? B.GUEST_MULT : 1), 1);
+
 /** Временные усиления на всех сценах: события, «Хімпром», Конституція на паузі. */
 export function boost({ timers }: GameState): number {
   return (timers.victory > 0 ? B.NEWS.mult : 1)
@@ -51,15 +62,17 @@ export function force(state: GameState, index: number): number {
     * B.SHIFT_MULT ** scene.shifts
     * (1 + B.BONUS_MORE * scene.more + bonusSize(B.BONUS_RECORD, index) * scene.record)
     * (1 + B.LEGACY_PER_LEVEL * legacyLevels(state, index))
-    * (isMap(index) ? B.REGION_MULT ** state.regions : 1)
+    * (isMap(index) ? B.REGION_MULT ** (state.regions + state.step / B.STEPS.length) : 1)
+    * (1 + B.MEDAL_MULT * state.medals.length)
+    * B.SEASON_MULT[state.season]!
     * (index === FOLDER_SCENE ? heldCases(state).reduce((mult, { kind }) => mult * B.FOLDERS[kind].mult, 1) : 1)
     * boost(state)
     * (state.shame && sceneDef(index).needsHidnist ? B.SHAME_SHARE : 1);
 }
 
-/** Сила клика рукой, с учётом бонуса «клики ×3 на время». */
+/** Сила клика рукой, с учётом бонуса «клики ×3 на время» и того, что поймали на лету. */
 export const clickForce = (state: GameState, index: number) =>
-  force(state, index) * (sceneAt(state, index).rush > 0 ? B.BONUS_RUSH_MULT : 1);
+  force(state, index) * (sceneAt(state, index).rush > 0 ? B.BONUS_RUSH_MULT : 1) * (state.timers.caught > 0 ? B.CATCH.mult : 1);
 
 export const critChance = (state: GameState, index: number) =>
   B.CRIT_CHANCE_PER_LEVEL * level(sceneAt(state, index), 'crit');
@@ -72,6 +85,7 @@ export function autoRate(state: GameState, index: number): number {
   if (lvl === 0 || (state.levers.law > 0 && index === PARTNERS)) return 0;
   return (B.AUTO_RATE_BASE + B.AUTO_RATE_PER_LEVEL * lvl)
     * (1 + bonusSize(B.BONUS_QUOTE, index) * scene.quote)
+    * visitMult(state, index)
     * (state.timers.blackout > 0 ? 1 - B.BLACKOUT.loss * soften(state) : 1);
 }
 
@@ -147,9 +161,17 @@ export const hasSomethingToBuy = (state: GameState, index: number) =>
 
 export const isLast = (state: GameState, index: number) => index === lastScene(state);
 
-/** Ближайшая цель: следующая сцена, а на карте следующая область. null — карта пройдена. */
+/** Ближайшая цель: следующая сцена, а на карте следующий шаг области. null — карта пройдена. */
 export const goalCost = (state: GameState): Cost | null =>
-  sceneDef(lastScene(state)).next ?? B.REGIONS[state.regions] ?? null;
+  sceneDef(lastScene(state)).next ?? stepCost(state.regions, state.step);
+
+/** Чего стоит шаг области. */
+export function stepCost(region: number, step: number): Cost | null {
+  const whole = B.REGIONS[region];
+  const part = B.STEPS[step];
+  if (!whole || !part) return null;
+  return { price: Math.round(whole.price * part.price), nezlamnist: whole.nezlamnist * part.nezlamnist, hidnist: whole.hidnist * part.hidnist };
+}
 
 /** Хватает ли на цель всех очков. */
 export function canReachGoal(state: GameState): boolean {
@@ -161,7 +183,7 @@ export function canReachGoal(state: GameState): boolean {
 }
 
 export const canOpenNext = (state: GameState) => !isMap(lastScene(state)) && canReachGoal(state);
-export const canTakeRegion = (state: GameState) => isMap(lastScene(state)) && canReachGoal(state);
+export const canTakeStep = (state: GameState) => isMap(lastScene(state)) && canReachGoal(state);
 
 /** Сколько этих очков попросит ближайшая цель, которой они вообще нужны. 0 — больше никакая. */
 export function nextNeed(state: GameState, kind: Points): number {
@@ -169,23 +191,27 @@ export function nextNeed(state: GameState, kind: Points): number {
     const need = SCENES[i]!.next?.[kind];
     if (need) return need;
   }
-  return B.REGIONS[state.regions]?.[kind] ?? 0;
+  // Эти очки у нынешней области уже взяли: дальше их попросит следующая.
+  const paid = B.STEPS.slice(0, state.step).some((step) => step[kind] > 0);
+  return B.REGIONS[state.regions + (paid ? 1 : 0)]?.[kind] ?? 0;
 }
 
 /** Верхняя отметка шкалы номер n: 100, 250, 1000, 2500… */
-export const scaleTop = (n: number) =>
-  B.SCALE_FIRST * 10 ** Math.floor(n / 2) * (n % 2 ? B.SCALE_HALF_STEP : 1);
+export function scaleTop(n: number, index: number): number {
+  const marks = isMap(index) ? B.SCALE_MARKS_MAP : B.SCALE_MARKS;
+  return B.SCALE_FIRST * 10 ** Math.floor(n / marks.length) * marks[n % marks.length]!;
+}
 
 /** Шкала, которую сейчас показывает прибор: от прошлой отметки до следующей. */
-export const scaleRange = (shifts: number): [number, number] =>
-  [shifts === 0 ? 0 : scaleTop(shifts - 1), scaleTop(shifts)];
+export const scaleRange = (shifts: number, index: number): [number, number] =>
+  [shifts === 0 ? 0 : scaleTop(shifts - 1, index), scaleTop(shifts, index)];
 
 /** Сколько заполненных шкал ждут выбора бонуса. */
 export function pendingBonuses(state: GameState, index: number): number {
   const scene = sceneAt(state, index);
   const earned = scene.earned / unit(index);
   let filled = scene.shifts;
-  while (earned >= scaleTop(filled)) filled++;
+  while (earned >= scaleTop(filled, index)) filled++;
   return filled - scene.shifts;
 }
 
@@ -193,6 +219,6 @@ export function pendingBonuses(state: GameState, index: number): number {
 export function needle(state: GameState, index: number): number {
   const scene = sceneAt(state, index);
   if (!isLast(state, index)) return 1;
-  const [from, to] = scaleRange(scene.shifts);
+  const [from, to] = scaleRange(scene.shifts, index);
   return Math.min(1, Math.max(0, (scene.earned / unit(index) - from) / (to - from)));
 }

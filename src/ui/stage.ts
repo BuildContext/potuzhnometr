@@ -1,8 +1,12 @@
-// Центр экрана: фон, герой за трибуной, облачко с фразой и прибор.
+// Центр экрана: фон, вещи вокруг героя, сам герой за трибуной, облачко с фразой и прибор.
+import { arrowOf, artsOf, decorOf } from '../data/decor.ts';
 import { SCENES } from '../data/scenes.ts';
 import { CARDBOARD } from '../data/texts.ts';
+import { sceneAt, type GameState } from '../game/state.ts';
+import { Arrow } from './arrow.ts';
 import { art } from './art.ts';
-import { calm, h, replay, unbroken } from './dom.ts';
+import { Decor, preloadDecor } from './decor.ts';
+import { calm, h, replay, shown, unbroken } from './dom.ts';
 import { Gauge } from './gauge.ts';
 import { MapView } from './map.ts';
 import { Crew, preload } from './puppet.ts';
@@ -12,9 +16,6 @@ import { Spring } from './spring.ts';
 const SIGNS: [left: number, up: number, tilt: number][] = [
   [24, 60, -7], [77, 56, 6], [17, 38, 5], [90, 76, -6], [33, 80, 4], [70, 34, -5], [15, 82, -4], [91, 40, 7], [66, 86, -3],
 ];
-
-/** Где на роскоши вокруг Міндіча вспыхивают блики: % ширины и высоты картинки. */
-const GLINTS: [left: number, top: number][] = [[26.6, 19], [36.4, 21.4], [57.6, 30], [80.8, 27.5], [73.4, 48], [20.6, 47.5], [77.6, 58.5]];
 
 /** С какой длины слова в облачке мельче, знаков. */
 const LONG = 58;
@@ -34,6 +35,8 @@ export class Stage {
   private bg = h('img', { class: 'stage__bg', alt: '', draggable: 'false' });
   private rays = h('div', { class: 'stage__rays' });
   private podium = h('img', { class: 'podium', alt: '', draggable: 'false' });
+  /** У ТЦК трибуны нет: прибор стоит на дороге, на ножках. */
+  private stand = h('img', { class: 'stand', src: art('gauge_stand'), alt: '', draggable: 'false' });
   /** Стрела шлагбаума, градусы. Клик её приподнимает. */
   private boom = h('img', { class: 'boom', src: art('boom'), alt: '', draggable: 'false', hidden: true });
   private lift = new Spring(120, 9);
@@ -41,9 +44,10 @@ export class Stage {
   private signs = h('div', { class: 'signs', 'aria-hidden': 'true', hidden: true }, ...SIGNS.map(([left, up, tilt], i) =>
     h('span', { class: 'sign', style: `--x: ${left}%; --up: ${up}%; --tilt: ${tilt}deg; --i: ${i}` }, h('b', {}, CARDBOARD[i % CARDBOARD.length]!))));
   private candle = h('img', { class: 'candle', src: art('event_candle'), alt: '', draggable: 'false' });
-  /** Золото и деньги стоят не на фоне, а вокруг героя: так их видно на любом экране. */
-  private riches = h('div', { class: 'riches', 'aria-hidden': 'true', hidden: true }, h('img', { alt: '', draggable: 'false' }),
-    ...GLINTS.map(([left, top], i) => h('i', { style: `--x: ${left}%; --y: ${top}%; --i: ${i}` })));
+  /** Всё, что приходит с покупками, стоит не на фоне, а вокруг героя: так оно видно на любом экране. */
+  private decor = new Decor();
+  private arrow = new Arrow();
+  private furnished = -1;
   private words = h('span');
   private bubble = h('div', { class: 'bubble' }, this.words);
   private bubbleUntil = 0;
@@ -51,9 +55,9 @@ export class Stage {
   private heatShown = 0;
 
   constructor() {
-    const [ride, ...heroes] = this.hero.els;
     this.play = h('div', { class: 'play' },
-      this.riches, ride!, this.signs, ...heroes, this.podium, this.boom, h('div', { class: 'dark' }), this.candle, h('div', { class: 'aura' }),
+      this.decor.back, this.arrow.el, this.signs, ...this.hero.els, this.decor.front, this.podium, this.stand, this.boom,
+      h('div', { class: 'dark' }), this.candle, h('div', { class: 'aura' }),
       this.gauge.el, this.banner, this.bubble, this.hint, this.side);
     this.el = h('section', { class: 'stage' }, this.bg, h('div', { class: 'stage__map' }, this.map.el), this.rays, this.play);
   }
@@ -85,15 +89,27 @@ export class Stage {
     this.bg.src = art(scene.background);
     this.podium.src = art(scene.podium ?? 'podium');
     this.boom.hidden = !scene.podium;
-    this.riches.hidden = !scene.riches;
-    if (scene.riches) (this.riches.firstChild as HTMLImageElement).src = art('riches');
     this.dress(hero, look);
     this.hero.enter();
     this.bubbleUntil = 0;
     for (const other of scene.looks ?? []) preload(scene.hero, other);
     const next = SCENES[index + 1];
     if (next) preload(next.hero);
-    if (next?.riches) for (const name of [next.background, 'riches']) new Image().src = art(name);
+    void shown.then(() => {
+      preloadDecor(artsOf(index));
+      // Фон следующей сцены нужен сразу, как откроется завеса.
+      if (next) preloadDecor([next.background, next.podium ?? 'podium', ...artsOf(index + 1, 0)]);
+    });
+  }
+
+  /** Вещи вокруг героя и износ прибора — по покупкам. Возвращает то, что появилось только что. */
+  furnish(state: GameState): HTMLElement[] {
+    const { view } = state;
+    const moved = view !== this.furnished;
+    this.furnished = view;
+    this.arrow.set(arrowOf(state, view), moved);
+    this.gauge.wear(sceneAt(state, view).shifts);
+    return this.decor.update(view, decorOf(state, view));
   }
 
   /** Возвращает true, если герой переоделся. Двоим нужно больше места, это решают стили по data-look. */
@@ -140,6 +156,7 @@ export class Stage {
 
   frame(dt: number, time: number): void {
     this.hero.frame(dt, time);
+    this.arrow.frame(dt);
     if (!this.boom.hidden && !calm.matches) {
       const angle = this.lift.step(dt, this.wideOpen ? 52 : 0);
       this.boom.style.transform = `rotate(${Math.max(-1.5, Math.min(64, angle)).toFixed(2)}deg)`;

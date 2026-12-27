@@ -5,7 +5,7 @@ import type { RowDef } from '../data/scenes.ts';
 import { addCase, repealLaw, tickCases } from './cases.ts';
 import { earn } from './earn.ts';
 import {
-  autoIncome, bonusSize, boost, canBuy, canOpenNext, canTakeRegion, clickForce, critChance, goalCost, hidnistRate,
+  autoIncome, bonusSize, boost, canBuy, canOpenNext, canTakeStep, clickForce, critChance, force, goalCost, hidnistRate,
   nextNeed, nezlamnistRate, pendingBonuses, pointsOpen, price, sourceOf, totalAuto, unit, type Points,
 } from './economy.ts';
 import {
@@ -50,6 +50,7 @@ export function tick(state: GameState, dt: number, choosing = false): void {
   tickCases(state, dt);
   if (!choosing) {
     state.still += dt;
+    state.stats.still = Math.max(state.stats.still, state.still);
     for (const scene of state.scenes) scene.rush = Math.max(0, scene.rush - dt);
   }
   reveal(state);
@@ -60,7 +61,7 @@ function feedHidnist(state: GameState, dt: number): void {
   if (state.timers.pause > 0) return;
   const rate = hidnistRate(state);
   state.hidnist = Math.max(0, state.hidnist + rate * dt);
-  if (state.hidnist === 0 && rate < 0) state.shame = true;
+  if (state.hidnist === 0 && rate < 0) state.shame = state.stats.shamed = true;
   else if (state.hidnist >= B.SHAME_ENDS_AT || rate === 0) state.shame = false;
 }
 
@@ -71,6 +72,7 @@ export function offline(state: GameState, seconds: number): number {
   const gain = totalAuto(state) * share * Math.min(seconds, B.OFFLINE_MAX_HOURS * 3600);
   earn(state, gain);
   state.minute = 0;
+  if (gain > 0) state.stats.away = Math.max(state.stats.away, Math.min(seconds, B.OFFLINE_MAX_HOURS * 3600));
   for (const scene of state.scenes) scene.rush = Math.max(0, scene.rush - seconds);
   // Временное успело пройти, событие никто не ждал. Плёнки и счёт за беседку терпеливее.
   const { timers, levers, events } = state;
@@ -165,6 +167,9 @@ export function takeBonus(state: GameState, index: number, id: BonusId): boolean
 export const pointsBonus = (state: GameState, index: number, id: Points) =>
   Math.round(nextNeed(state, id) * bonusSize(id === 'hidnist' ? B.BONUS_HIDNIST_SHARE : B.BONUS_NEZLAMNIST_SHARE, index));
 
+/** Что усиливает и нового героя с первого же клика: круг и медали. */
+const forever = (state: GameState) => B.SEASON_MULT[state.season]! * (1 + B.MEDAL_MULT * state.medals.length);
+
 /** Что игрок получает при переходе. Считается до него, показывается на завесе. */
 export function openingSummary(state: GameState) {
   const i = lastScene(state);
@@ -173,11 +178,11 @@ export function openingSummary(state: GameState) {
     for (const value of Object.values(scene.levels)) levels += value;
   }
   // Временные усиления в сравнение не входят: у нового героя они такие же.
-  const oldClick = clickForce(state, i) / (sceneAt(state, i).rush > 0 ? B.BONUS_RUSH_MULT : 1) / boost(state);
+  const oldClick = force(state, i) / boost(state);
   return {
     oldClick,
     /** Во сколько раз первый клик нового героя сильнее последнего клика прошлого. */
-    times: (B.UNIT_STEP * (1 + B.LEGACY_PER_LEVEL * levels)) / oldClick,
+    times: (B.UNIT_STEP * (1 + B.LEGACY_PER_LEVEL * levels) * forever(state)) / oldClick,
     auto: autoIncome(state, i),
     legacy: B.LEGACY_PER_LEVEL * levels,
     seconds: state.stats.seconds - (state.stats.openedAt[i] ?? 0),
@@ -195,14 +200,23 @@ export function openNext(state: GameState): boolean {
   return true;
 }
 
-/** Область на карте. В отличие от новой сцены, платит всеми тремя видами очков, а сдача остаётся. */
-export function takeRegion(state: GameState): boolean {
-  if (!canTakeRegion(state)) return false;
+/** Шаг области на карте. В отличие от новой сцены, платит и очками, а сдача остаётся.
+ *  Возвращает, какой шаг сделан. После последнего область дома. */
+export function takeStep(state: GameState): B.StepId | null {
+  if (!canTakeStep(state)) return null;
   const cost = goalCost(state)!;
+  const { id } = B.STEPS[state.step]!;
   state.balance -= cost.price * unit(lastScene(state));
   state.nezlamnist -= cost.nezlamnist ?? 0;
   state.hidnist -= cost.hidnist ?? 0;
-  state.regions++;
+  state.step++;
+  if (state.step === B.STEPS.length) { state.step = 0; state.regions++; }
   if (!goalCost(state)) state.stats.finishedAt = state.stats.seconds;
-  return true;
+  return id;
+}
+
+/** Поймал то, что летело мимо. */
+export function catchIt(state: GameState): void {
+  state.timers.caught = B.CATCH.seconds;
+  state.stats.caught++;
 }

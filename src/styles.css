@@ -92,32 +92,67 @@ img { display: block; -webkit-user-drag: none; }
 /* Двое: у каждого свой холст, --aside ставит его на место в общей картинке. --swing со знаком минус — рука с другой стороны. */
 [data-look='officer_duo'].hero { --cut: 784; --aside: -.307; --neck: 46.7% 45.4%; --shoulder: 70.4% 80.5%; --lips: 50% 37%; --swing: -.6; }
 [data-look='officer_duo2'].hero { --cut: 784; --aside: .307; --neck: 52.4% 45.4%; --shoulder: 29.6% 80.5%; --lips: 50.6% 37%; --swing: .6; }
-[data-look='officer_police'].hero { --cut: 541.5; --aside: -.225; --neck: 64.3% 47.7%; --shoulder: 31.5% 73.2%; --lips: 65% 40.9%; --swing: 1; }
-[data-look='officer_police2'].hero { --cut: 541.5; --aside: .237; --neck: 39.3% 46.9%; --shoulder: 68% 73.2%; --lips: 36.8% 40.5%; --swing: -1; }
+[data-look='officer_police'].hero { --cut: 541.5; --aside: -.225; --neck: 64.3% 47.7%; --shoulder: 35% 69.5%; --lips: 65% 40.9%; --swing: 1; }
+[data-look='officer_police2'].hero { --cut: 541.5; --aside: .237; --neck: 39.3% 46.9%; --shoulder: 64.8% 69.5%; --lips: 36.8% 40.5%; --swing: -1; }
 .play[data-look^='officer_'] > * { --h: calc((100cqh - var(--desk)) / .677 * .84); }
-/* Солдаты шире трибуны, поэтому нарисованы до ботинок, а поднятая рука у них поверх куртки. */
-[data-look^='officer_duo'] .hero__body { bottom: auto; height: auto; }
+/* Тело у двоих нарисовано до ботинок, ниже холста. Поднятая рука солдат — поверх куртки. */
+[data-look^='officer_'] .hero__body { bottom: auto; height: auto; }
 [data-look^='officer_duo'] :is(.hero__arm, .hero__top) { z-index: 1; }
-/* Роскошь вокруг Міндіча: холст 2150×1460 в точках героя, от его середины 1000 влево, от верха трибуны 560 вверх. */
-.riches {
-  position: absolute; left: calc(50% + var(--shift) - var(--h) * 1.1364); top: calc(100cqh - var(--desk) - var(--h) * .6364);
-  width: calc(var(--h) * 2.4432); height: calc(var(--h) * 1.6591); pointer-events: none;
+/* Вещи вокруг героя, src/data/decor.ts. Координаты в точках героя, его рост 880: --x от его середины, --y от верха трибуны
+   вниз, --w ширина. На крышке трибуны (--table) всё в долях прибора. Двое у трибуны мельче, а вещи остаются на местах. */
+.decor { position: absolute; inset: 0; pointer-events: none; }
+.play[data-look] > :is(.decor, .arrow) { --h: calc((100cqh - var(--desk)) / .677); }
+.prop {
+  --at: var(--x); --low: var(--y); --wide: calc(var(--h) * var(--w) / 880);
+  position: absolute; left: calc(50% + var(--shift) + var(--h) * var(--at) / 880); bottom: calc(var(--desk) - var(--h) * var(--low) / 880);
+  width: var(--wide); translate: -50%; transform-origin: 50% 100%;
 }
-.riches img { display: block; width: 100%; height: 100%; }
-.riches i {
-  position: absolute; left: var(--x); top: var(--y); width: calc(var(--h) * .075); height: calc(var(--h) * .075); margin: calc(var(--h) * -.0375);
-  background: #fffbe6; clip-path: polygon(50% 0, 57% 43%, 100% 50%, 57% 57%, 50% 100%, 43% 57%, 0 50%, 43% 43%);
-  transform: scale(0); animation: glint 4.2s calc(var(--i) * .6s) ease-in-out infinite;
+.prop--table { --wide: calc(var(--d) * var(--w)); left: calc(50% + var(--d) * var(--x)); bottom: calc(var(--desk) + var(--d) * (var(--up) - .012)); }
+.prop img { width: 100%; height: auto; }
+.prop.is-flipped > img { transform: scaleX(-1); }
+.prop.is-waiting { visibility: hidden; }
+.prop.is-new { animation: prop-in .55s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes prop-in { from { transform: scale(.2) rotate(-8deg); opacity: 0; } 55% { opacity: 1; } }
+.no-wide { display: none; }
+.prop .prop__seal { position: absolute; left: 8%; top: 22%; width: 84%; }
+.prop b { position: absolute; display: grid; place-content: center; text-align: center; font-family: var(--display); font-weight: 400; line-height: 1.02; }
+.prop--plaque b { inset: 17% 13% 29%; color: #5b3a14; font-size: calc(var(--wide) * .8 / var(--len)); }
+.prop--signboard b { inset: 49% 6% 8%; color: #fbeed3; font-size: min(calc(var(--wide) * .3), calc(var(--wide) * .98 / var(--len))); }
+.prop--signboard i { color: #ffd45e; font-style: normal; }
+.prop--signboard:has(i) b { grid-auto-flow: column; gap: .3em; font-size: calc(var(--wide) * .13); white-space: nowrap; }
+.prop--signboard.is-dim > img { filter: brightness(.72) saturate(.8); }
+.prop--billboard b { inset: 13% 11% 46%; color: #b2371f; font-size: min(calc(var(--wide) * .17), calc(var(--wide) * .98 / var(--len))); }
+/* Щиты со словами не заходят ни за край экрана, ни под столбик портретов. */
+.prop--billboard { left: min(calc(50% + var(--shift) + var(--h) * var(--at) / 880), calc(100cqw - var(--wide) / 2 - 4px)); }
+.prop--signboard { left: max(calc(50% + var(--shift) + var(--h) * var(--at) / 880), calc(var(--wide) / 2 + var(--signs, 104px))); }
+/* Телевизор с ведущей. */
+.prop--tv { aspect-ratio: 4 / 3; overflow: hidden; border: calc(var(--wide) * .045) solid #22323c; border-radius: calc(var(--wide) * .07); background: linear-gradient(#a5e6f3, #4a9bb3); }
+/* Картинка вне потока: иначе в Safari экран растёт под неё, несмотря на 4:3. */
+.prop--tv img { position: absolute; left: 8%; top: 1%; width: 84%; }
+/* Стрелка Арестовича: холст 1600×1000 точек героя, ноль посередине верха трибуны. */
+.arrow {
+  position: absolute; left: calc(50% + var(--shift) - var(--h) * 800 / 880); top: calc(100cqh - var(--desk) - var(--h) * 620 / 880);
+  width: calc(var(--h) * 1600 / 880); height: calc(var(--h) * 1000 / 880); overflow: visible; pointer-events: none;
 }
-@keyframes glint { 0%, 22%, 100% { transform: scale(0) rotate(-30deg); } 11% { transform: scale(1) rotate(20deg); } }
-/* Машина за спиной: --span — её ширина в долях роста героя. Подъезжает издалека. */
-.ride {
-  --span: 1.901; position: absolute; left: calc(50% + var(--shift) - var(--h) * var(--span) / 2); top: calc(100cqh - var(--desk) - var(--h) * .677);
-  width: calc(var(--h) * var(--span)); transform-origin: 50% 62%; pointer-events: none;
+.arrow.is-off { visibility: hidden; }
+.arrow path { fill: none; stroke: #d4482d; stroke-width: 15; stroke-linecap: round; stroke-linejoin: round; }
+/* ТЦК стоит на дороге: трибуны нет, люди в полный рост вокруг прибора, а он на своих ножках. Рост меряется прибором, поэтому
+   он закрывает одно и то же на любом экране. --feet — где подошвы, в долях высоты холста, --floor — где земля под ними. */
+.stand { display: none; }
+[data-scene='tck'] .podium { display: none; }
+[data-scene='tck'] .stand {
+  display: block; position: absolute; left: calc(50% - var(--d) * .6); bottom: calc(var(--base) - var(--d) * .045); width: calc(var(--d) * 1.2); pointer-events: none;
 }
-[data-look='officer_police'] > .ride { --span: 1.772; }
-.ride.is-in { animation: ride 1s cubic-bezier(.2, 1.1, .4, 1) backwards; }
-@keyframes ride { from { transform: translateY(-9%) scale(.45); opacity: 0; } }
+[data-scene='tck'] .play { --one: 1.72; --aside-one: -.66; --deep: .12; --duo: 1.557; --police: 1.816; }
+[data-scene='tck'] .play > * { --feet: .975; --floor: calc(var(--base) + var(--d) * .06); }
+[data-scene='tck'] .play > .hero { bottom: calc(var(--floor) - var(--h) * (1 - var(--feet))); }
+[data-scene='tck'] .play[data-look='officer'] > :is(.hero, .bubble) { --h: calc(var(--d) * var(--one)); --shift: calc(var(--d) * var(--aside-one)); --floor: calc(var(--base) + var(--d) * var(--deep)); }
+[data-scene='tck'] .play[data-look='officer_duo'] > .hero { --feet: 1.29; --h: calc(var(--d) * var(--duo)); }
+[data-scene='tck'] .play[data-look='officer_police'] > .hero { --feet: 1.089; --h: calc(var(--d) * var(--police)); }
+[data-scene='tck'] .hero__figure { transform-origin: 50% calc(var(--feet) * 100%); }
+[data-scene='tck'] .candle { bottom: calc(var(--base) + var(--d) * .98); }
+/* Планшет лёжа: сцена уже, и портреты закрыли бы офицеру повістку. */
+@media (min-aspect-ratio: 9/10) and (max-aspect-ratio: 3/2) { [data-scene='tck'] .play { --aside-one: -.59; } }
 /* Пустое кресло: качается табличка на гвозде, вместо руки чашка. */
 [data-hero='mindich_gone'].hero { --neck: 50% 22%; --shoulder: 17% 66%; --lips: 90% 49%; }
 .hero__figure, .hero__top, .hero img { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -159,8 +194,8 @@ img { display: block; -webkit-user-drag: none; }
 }
 .is-dark .dark { opacity: 1; }
 .is-silent .dark { opacity: 1; }
-.hero, .ride, .signs, .boom, .riches { transition: opacity .7s; }
-.is-silent :is(.hero, .ride, .signs, .boom, .riches) { opacity: 0; }
+.hero, .signs, .boom, .decor, .arrow { transition: opacity .7s; }
+.is-silent :is(.hero, .signs, .boom, .decor, .arrow) { opacity: 0; }
 .candle { position: absolute; left: 50%; bottom: calc(var(--desk) - var(--d) * .07); width: calc(var(--d) * .62); margin-left: calc(var(--d) * -.31); opacity: 0; transition: opacity .7s; pointer-events: none; }
 .is-silent .candle { opacity: 1; }
 
@@ -184,6 +219,12 @@ img { display: block; -webkit-user-drag: none; }
 .gauge.is-over .gauge__word { fill: var(--brick); }
 @keyframes glow { from { opacity: .15; } to { opacity: .85; } }
 .gauge.is-shifting :is(.gauge__mid, .gauge__plates text) { animation: roll .5s cubic-bezier(.3, 1.5, .5, 1); }
+/* Каждый сдвиг шкалы оставляет след: трещина, скотч, картонка, вторая стрелка, пластырь, пружина. */
+.gauge__worn:not(.is-on) { display: none; }
+.gauge__worn.is-fresh { animation: patch .5s cubic-bezier(.3, 1.6, .5, 1); transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes patch { from { transform: scale(2.2) rotate(-14deg); opacity: 0; } }
+.gauge__card text { font: 800 27px 'Rubik Variable', sans-serif; letter-spacing: -.6px; transform: skewX(-7deg); }
+.gauge__card .gauge__was { font-size: 17px; font-weight: 600; opacity: .6; }
 @keyframes roll { from { transform: translateY(-26px); opacity: 0; } }
 
 .bubble {
@@ -251,6 +292,7 @@ img { display: block; -webkit-user-drag: none; }
 .buff { padding: .35em .65em; border: var(--line); border-radius: 10px; font-weight: 700; font-size: clamp(12px, 2.1cqh, 16px); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .buff img { display: inline-block; width: 1.35em; height: 1.35em; margin: -.25em .35em -.2em -.15em; vertical-align: middle; }
 .buff__left { margin-left: .45em; opacity: .82; }
+.buff--caught { background: #a9dcf5; }
 .buff--victory, .buff--shashlyk, .buff--himprom { background: #ffd45e; }
 .buff--pause { background: #40698c; color: #fff8ea; }
 .buff--blackout { background: #2f2b3d; color: #e6dcf5; }
@@ -291,6 +333,8 @@ img { display: block; -webkit-user-drag: none; }
 .toast__head span { display: block; margin-top: 3px; font-size: 14px; font-weight: 600; line-height: 1.18; color: #5c4632; }
 .toast__choices { display: grid; grid: auto / auto-flow 1fr; gap: 8px; padding: 0 9px 13px; }
 .toast__go { display: grid; align-content: start; gap: 3px; padding: 6px 8px 7px; border: var(--line); border-radius: 11px; background: #fff8ea; box-shadow: 0 3px 0 var(--ink); text-align: center; line-height: 1.12; }
+/* Одни слова, без подписей: посередине кнопки. */
+.toast__go:not(:has(i)) { align-content: center; }
 .toast__go:hover { background: #fff; }
 .toast__go:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
 .toast__go i { justify-self: center; margin-bottom: 1px; padding: 1px 8px; border-radius: 7px; background: var(--olive); color: #fff8ea; font-size: 12px; font-style: normal; font-weight: 700; }
@@ -316,6 +360,19 @@ img { display: block; -webkit-user-drag: none; }
 @keyframes charged { from { filter: drop-shadow(0 0 2px #a9dcf5); } to { filter: drop-shadow(0 0 16px #a9dcf5) drop-shadow(0 0 5px #fff); } }
 @keyframes pulse { to { transform: scale(1.06); } }
 
+/* Подарок с крыльями: летит через всю сцену, поймать надо пальцем. */
+.flyer { position: absolute; left: 0; top: calc(4cqh + var(--row, 0) * 24cqh); width: max(76px, calc(var(--d) * .4)); padding: 6px; touch-action: none; }
+.flyer.is-flying { animation: fly-right var(--flight) linear both; }
+.flyer.to-left.is-flying { animation-name: fly-left; }
+.flyer.is-still { left: 14%; }
+.flyer.is-still.to-left { left: 62%; }
+.flyer img { width: 100%; filter: drop-shadow(0 0 7px rgb(255 244 200 / .85)); animation: flap .5s ease-in-out infinite alternate; }
+@keyframes fly-right { from { transform: translateX(-110%); } to { transform: translateX(calc(100cqw + 10%)); } }
+@keyframes fly-left { from { transform: translateX(calc(100cqw + 10%)); } to { transform: translateX(-110%); } }
+@keyframes flap { from { transform: translateY(-7%) rotate(-4deg); } to { transform: translateY(7%) rotate(4deg); } }
+.flyer__hint { position: absolute; left: 50%; top: 92%; padding: .15em .6em .2em; border: var(--line); border-radius: 9px; background: var(--brick); color: #fff8ea; font: 15px var(--display); translate: -50%; }
+[data-calm] .flyer.is-still { animation: none; }
+
 /* Другая сцена въезжает с той стороны, где её портрет. */
 .stage.from-left .play, .stage.from-left .stage__bg { animation: from-left .34s cubic-bezier(.2, .9, .3, 1); }
 .stage.from-right .play, .stage.from-right .stage__bg { animation: from-right .34s cubic-bezier(.2, .9, .3, 1); }
@@ -333,7 +390,12 @@ img { display: block; -webkit-user-drag: none; }
 .map__region.is-ours { fill: #ffd45e; }
 @keyframes next-region { from { fill: #a89a82; } to { fill: #e57a2c; } }
 .map__flag { stroke-width: 4; transform: scale(0); transition: transform .45s .15s cubic-bezier(.3, 1.7, .5, 1); }
-.map__flag.is-ours { transform: scale(1.15); }
+.map__flag.is-ours { transform: translate(20px, -22px) scale(.95); }
+.map__emblem { transform: scale(0); transition: transform .5s cubic-bezier(.3, 1.7, .5, 1); }
+.map__emblem.is-ours { transform: none; }
+.map__mark { display: none; }
+.map__mark.is-on { display: block; }
+.map__mark[data-mark='light']:not(.is-lit) { filter: grayscale(1) brightness(.62); }
 
 /* Облачко выше, чтобы не закрывало Харківщину. */
 @media (min-aspect-ratio: 9/10) and (min-height: 521px) { [data-scene='border'] .bubble { bottom: calc(var(--desk) + var(--h) * .4); } }
@@ -484,10 +546,17 @@ img { display: block; -webkit-user-drag: none; }
 .goal__pic img { width: 88%; margin: -1% 0 0 6%; filter: brightness(0) opacity(.86); }
 .goal__pic .map { width: 168%; margin: -8% 0 0 -66%; }
 .goal__pic .map__sea { stroke: none; }
-.goal__pic .map__flag { display: none; }
+.goal__pic .map :is(.map__flag, .map__emblem, .map__mark) { display: none; }
 .goal.is-free { background: var(--olive); color: #fff8ea; }
 .goal__text { min-width: 0; }
-.goal__name { display: block; font: 17px/1.15 var(--display); }
+.goal__top { display: flex; align-items: center; gap: 8px; }
+.goal__name { flex: 1; min-width: 0; font: 17px/1.15 var(--display); }
+/* Три шага области: сделанные закрашены. */
+.goal__steps { flex: none; display: flex; gap: 4px; }
+.goal__steps i { width: 11px; height: 11px; border: 2px solid var(--mustard); border-radius: 50%; }
+.goal__steps .is-done { background: var(--mustard); }
+.goal.is-ready .goal__steps i { border-color: #ffd45e; }
+.goal.is-ready .goal__steps .is-done { background: #ffd45e; }
 .goal__bar { display: block; height: 13px; margin: 6px 0 4px; overflow: hidden; border-radius: 7px; background: #5a4130; }
 .goal__bar i { display: block; height: 100%; border-radius: inherit; background: var(--mustard); transform: scaleX(0); transform-origin: 0 0; }
 .goal__note { display: none; margin-top: 4px; font-size: 13px; font-weight: 500; line-height: 1.2; }
@@ -590,6 +659,54 @@ img { display: block; -webkit-user-drag: none; }
 .paper__facts b { font-weight: 700; }
 .paper__facts a { justify-self: start; font-size: 13.5px; }
 
+/* Медали: сначала свои, потом серые, до которых ещё далеко. */
+.paper .medals { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(148px, 46%), 1fr)); gap: 16px 10px; padding-right: 6px; }
+.medal { display: grid; justify-items: center; align-content: start; gap: 3px; text-align: center; line-height: 1.14; }
+.medal__pic { position: relative; width: 62px; aspect-ratio: 158 / 271; }
+.medal__pic img { width: 100%; }
+.medal__pic .medal__icon { position: absolute; left: 24%; top: 52%; width: 52%; height: 32%; object-fit: contain; }
+.medal b { font-size: 15px; font-weight: 700; text-wrap: balance; }
+.medal small { font-size: 13px; color: #5c4632; text-wrap: balance; }
+.medal__left { padding: 0 7px; border-radius: 7px; background: var(--paper-dim); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.medal:not(.is-ours) .medal__pic { filter: grayscale(1); opacity: .45; }
+.medal:not(.is-ours) :is(b, small) { opacity: .72; }
+
+/* ---------- поле: Патрон ищет мины ---------- */
+
+.field { position: fixed; inset: 0; z-index: 44; display: grid; place-items: center; padding: 12px; overflow: hidden; outline: none; }
+.field__bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
+/* --cell — ширина клетки: поле, шапка и Патрон внизу помещаются в экран целиком. */
+.field__box { --cell: min(clamp(150px, 9.6vw, 200px), 17.5vw, calc((100dvh - 290px) / var(--rows) * 1.42)); position: relative; display: grid; gap: 12px; width: min(100%, max(calc(var(--cell) * var(--cols)), 620px)); }
+.field__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px 10px; border: var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 4px 0 var(--ink); }
+.field__head small { font-size: 14px; font-weight: 700; color: #7a5f42; }
+.field__head h2 { margin: 0; font: clamp(18px, 3vmin, 25px)/1.1 var(--display); }
+.field__count { display: grid; gap: 3px; margin: 0; text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.field__grid { display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); justify-content: center; }
+.field__cell { position: relative; display: grid; align-content: end; height: calc(var(--cell) / 1.42); }
+.field__cell img { width: 96%; margin: 0 2%; transform-origin: 50% 90%; transition: transform .1s; }
+.field__cell:not(.is-open):hover img { transform: scale(1.07); }
+.field__cell:not(.is-open):active img { transform: scale(.95); }
+.field__cell.is-open { cursor: default; }
+.field__cell.is-dug img { animation: prop-in .4s cubic-bezier(.3, 1.6, .5, 1); }
+.field__cell.is-mine { z-index: 1; }
+.field__heat { position: absolute; left: 50%; bottom: 0; padding: 0 .5em .08em; border: 2px solid var(--ink); border-radius: 7px; background: #8fc1cc; font-size: clamp(11px, calc(var(--cell) * .115), 16px); line-height: 1.25; translate: -50%; }
+.field__heat:empty { display: none; }
+.field__cell[data-heat='warm'] .field__heat { background: #ffc34d; }
+.field__cell[data-heat='hot'] .field__heat { background: var(--brick); color: #fff8ea; }
+.field__low { display: grid; grid-template: "dog words go" 1fr "dog real go" auto / auto 1fr auto; gap: 4px 14px; align-items: center; min-height: 118px; }
+/* Кукла та же, что на сцене: по пояс, рамка обрезает ноги. */
+.field__dog { grid-area: dog; position: relative; width: 150px; height: 128px; margin-bottom: -12px; overflow: hidden; }
+.field__dog > * { --h: 190px; --shift: 0px; --desk: 0px; }
+.field__words { grid-area: words; position: relative; margin: 0; padding: .55em .85em .6em; justify-self: start; border: var(--line); border-radius: 15px; background: #fff8ea; font-size: clamp(15px, 2.3vmin, 19px); font-weight: 600; line-height: 1.2; text-wrap: balance; }
+.field__words.is-pop { animation: pop .22s cubic-bezier(.3, 1.7, .5, 1); transform-origin: 0 50%; }
+.field__words::before, .field__words::after { content: ''; position: absolute; top: 50%; border: solid transparent; translate: 0 -50%; }
+.field__words::before { left: -16px; border-width: 9px 16px 9px 0; border-right-color: var(--ink); }
+.field__words::after { left: -9px; border-width: 6px 11px 6px 0; border-right-color: #fff8ea; }
+.field__real { grid-area: real; margin: 0; font-size: 13px; font-weight: 700; color: #fff8ea; text-shadow: 0 0 3px var(--ink), 0 0 3px var(--ink), 0 1px 2px var(--ink); }
+.field .curtain__go { grid-area: go; margin: 0; font-size: 19px; }
+.field__skip { grid-area: go; padding: .6em .9em; border: var(--line); border-radius: 12px; background: var(--paper-dim); font-size: 14.5px; font-weight: 700; text-align: center; box-shadow: 0 3px 0 var(--ink); }
+.field__skip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+
 /* ---------- завеса ---------- */
 
 .curtain { position: fixed; inset: 0; z-index: 50; overflow: hidden; display: grid; place-items: center; }
@@ -645,17 +762,26 @@ img { display: block; -webkit-user-drag: none; }
 .milestone__map { margin: 0 auto; width: min(100%, 78vh); }
 .milestone .milestone__said { margin-top: 12px; font-size: 19px; }
 .milestone .milestone__gain { margin-top: 5px; font-size: 15px; color: #5c4632; }
-.milestone .curtain__go { opacity: .45; transition: opacity .2s; }
-.milestone.is-ready .curtain__go { opacity: 1; }
-.milestone--final { place-items: start center; background: var(--ink); }
+.milestone :is(.curtain__go, .milestone__minor) { opacity: .45; transition: opacity .2s; }
+.milestone.is-ready :is(.curtain__go, .milestone__minor) { opacity: 1; }
+.curtain__go small { display: block; margin-top: 3px; font: 600 13.5px/1.2 'Rubik Variable', sans-serif; }
+.milestone__row { display: flex; justify-content: center; gap: 10px; margin-top: 12px; }
+.milestone__minor { padding: .55em 1em .6em; border: var(--line); border-radius: 12px; background: #fff8ea; box-shadow: 0 4px 0 var(--ink); font-size: 15.5px; font-weight: 700; }
+.milestone__minor:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+/* Знак области: сидит на углу карточки. */
+.milestone__emblem { position: absolute; right: 14px; top: -34px; width: clamp(76px, 15vmin, 118px); animation: stamp .35s .5s cubic-bezier(.3, 1.4, .5, 1) backwards; }
+.milestone--final { display: flex; flex-direction: column; align-items: center; background: var(--ink); }
 .final__bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
-/* Вся компания за столиком: --w ширина одного героя, видно по грудь. */
-.final__crowd { --w: min(118vw / var(--n), 25vh); position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: center; }
-.final__crowd img { flex: none; width: var(--w); margin: 0 calc(var(--w) * -.076) calc(var(--w) * -.62); animation: arrive-up .6s cubic-bezier(.25, 1.3, .5, 1) backwards; }
-.final__crowd img:nth-child(even) { margin-bottom: calc(var(--w) * -.72); }
-.final__crowd .final__table { position: absolute; left: 50%; bottom: calc(var(--w) * -.16); width: calc(var(--w) * 1.75); margin: 0 0 0 calc(var(--w) * -.875); }
+/* Вся компания, по трое с боков от карточки, средний чуть позади. --w ширина одного героя, видно по пояс. */
+.final__crowd { --side: calc((100vw - 560px) / 2); --w: min(25vh, calc(var(--side) * .53)); position: absolute; inset: 0; pointer-events: none; }
+.final__crowd img { position: absolute; z-index: 1; left: calc(var(--i) * (var(--side) - var(--w)) / 2); bottom: calc(var(--w) * -.62); width: var(--w); animation: arrive-up .6s cubic-bezier(.25, 1.3, .5, 1) backwards; }
+.final__crowd .is-right { left: auto; right: calc(var(--i) * (var(--side) - var(--w)) / 2); }
+.final__crowd :is(:nth-child(2), :nth-last-child(2)) { z-index: 0; bottom: calc(var(--w) * .12); }
+/* Столик под карточкой: кава видна, никого не закрывает. */
+.final__table { position: relative; flex: none; width: clamp(230px, 36vh, 460px); margin-top: 16px; animation: arrive-up .6s cubic-bezier(.25, 1.3, .5, 1) backwards; }
 @keyframes arrive-up { from { transform: translateY(70%); } }
-.milestone--final .milestone__card { width: min(560px, 100%); padding: 16px 22px 20px; background: rgb(251 238 211 / .95); }
+.milestone--final .milestone__card { flex: none; width: min(560px, 100%); padding: 16px 22px 20px; background: rgb(251 238 211 / .95); }
+.milestone--final .milestone__emblem { top: 10px; right: 14px; width: 88px; }
 .final__timer { display: inline-grid; padding: 5px 16px 8px; border-radius: 13px; background: var(--ink); color: #ffc34d; }
 .final__timer small { font-weight: 600; color: var(--paper); }
 .final__timer span { display: flex; align-items: center; justify-content: center; gap: 8px; }
@@ -663,9 +789,13 @@ img { display: block; -webkit-user-drag: none; }
 .final__timer .flap { min-width: 62px; height: 44px; font-size: 29px; }
 .flap.is-zero { color: #fff; animation: slam .5s cubic-bezier(.2, 1.3, .4, 1); }
 .milestone--final h2 { margin: 10px 0 0; }
-.milestone--final ul { display: grid; gap: 5px; margin: 13px 0 0; padding: 0; list-style: none; }
-.milestone--final li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 13px; border-radius: 10px; background: var(--paper-dim); font-weight: 600; text-align: left; }
-.milestone--final li b { font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.milestone--final ul { display: grid; grid: auto-flow / 1fr 1fr; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.milestone--final li { display: grid; align-content: center; gap: 1px; padding: 5px 10px 6px; border-radius: 10px; background: var(--paper-dim); line-height: 1.12; }
+.milestone--final li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.milestone--final li b { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.milestone--final li span { font-size: 13px; font-weight: 600; color: #5c4632; }
+.final__which { display: grid; gap: 2px; margin-top: 10px !important; font-size: 13px; line-height: 1.2; color: #5c4632; }
+.final__which b { font-size: 15px; font-weight: 800; color: var(--ink); }
 
 .dev { position: fixed; z-index: 60; left: 50%; bottom: 6px; display: flex; gap: 4px; transform: translateX(-50%); }
 .dev button { padding: 5px 9px; border-radius: 7px; background: rgb(0 0 0 / .72); color: #fff; font-size: 12px; }
@@ -675,10 +805,23 @@ img { display: block; -webkit-user-drag: none; }
 @media (max-aspect-ratio: 9/10) {
   :root { --panel: 0px; --hud: 56px; --sheet: calc(clamp(196px, 36dvh, 460px) + var(--safe-b)); }
   .play { bottom: var(--sheet); }
+  /* Фон кончается там же, где сцена, иначе пол и двор прячутся под листом прокачки. Лист свернули — дальше пол того же цвета. */
+  .stage { background: var(--ground, #7d8285); }
+  .stage__bg { height: calc(100% - var(--sheet)); }
+  [data-scene='patron'] { --ground: #bead7b; } [data-scene='arestovych'] { --ground: #9f6632; } [data-scene='zelensky'] { --ground: #582722; }
+  [data-scene='marathon'] { --ground: #2a4859; } [data-scene='tck'] { --ground: #757675; } [data-scene='partners'] { --ground: #a6584c; }
+  [data-scene='mindich'] { --ground: #b7b0a4; } [data-scene='border'] { --ground: #6b553d; }
   .play > * { --d: min(52cqw, 50cqh); --base: 7px; --desk: calc(var(--base) + var(--d) * 1.13); --shift: -6.5cqw; }
   /* Герой чуть левее середины: справа от него должно поместиться облачко. Двоим, наоборот, мешает столбик портретов слева. */
   .play[data-look^='officer_'] > * { --shift: 3cqw; --h: calc((100cqh - var(--desk)) / .677 * .78); }
   .play[data-look^='officer_'] .bubble { left: calc(50% + 34px); max-width: min(430px, calc(100cqw - 82px)); }
+  [data-scene='tck'] .play { --one: 1.62; --aside-one: -.3; --deep: .33; --duo: 1.3; --police: 1.56; --signs: 62px; }
+  [data-scene='tck'] .play[data-look] > :not(.bubble) { --shift: 0px; }
+  [data-scene='tck'] .play[data-look='officer'] > .hero { --shift: calc(var(--d) * var(--aside-one)); }
+  .prop:not(.prop--table) { --at: var(--mx); --low: var(--my); --wide: calc(var(--h) * var(--mw) / 880); }
+  .no-phone { display: none; }
+  .no-wide { display: block; }
+  .flyer__hint { font-size: 13px; }
   .bubble { font-size: clamp(12px, 3.55cqw, 21px); padding: .5em .55em; border-radius: 14px; }
   .hint { left: calc(50% + var(--d) * .5 + 11px); max-width: calc(50cqw - var(--d) * .5 - 18px); padding: .4em .45em; animation-name: nudge-less; }
   .hint b { font-size: 13px; }
@@ -753,6 +896,8 @@ img { display: block; -webkit-user-drag: none; }
     border-bottom: 0; border-radius: 12px 12px 0 0; box-shadow: none; background-size: 21px;
     transition: transform .28s cubic-bezier(.2, .9, .3, 1);
   }
+  /* Под свёрнутым листом пол продолжается цветом: стык мягкий. */
+  .is-folded .stage__bg { -webkit-mask-image: linear-gradient(#000 calc(100% - 70px), transparent); mask-image: linear-gradient(#000 calc(100% - 70px), transparent); }
   .is-folded .tool--music { transform: translate(-16px, calc(var(--sheet) - 61px - var(--safe-b))); }
 
   .shop__head { display: none; }
@@ -798,8 +943,33 @@ img { display: block; -webkit-user-drag: none; }
   .milestone__card { padding: 14px 14px 18px; border-width: 4px; border-radius: 20px; }
   .milestone__map { width: min(100%, calc((100dvh - 310px) * 1.47)); }
   .milestone .milestone__said { font-size: 17px; }
-  .milestone--final .milestone__card { padding: 12px 13px 15px; }
-  .milestone--final li { font-size: 14.5px; }
+  .milestone__emblem { right: 10px; top: -26px; }
+  .milestone--final .milestone__card { padding: 10px 12px 13px; }
+  .milestone--final .milestone__emblem { top: 7px; right: 8px; width: 68px; }
+  .milestone--final { padding-bottom: 0; }
+  .final__table { display: none; }
+  /* Все в ряд под карточкой, через одного чуть ниже. */
+  .final__crowd { --w: min(118vw / var(--n), 25vh); --drop: .1; --tall: 1.3; position: relative; inset: auto; order: 1; flex: none; width: 100vw; height: calc(var(--w) * var(--tall)); margin-top: auto; }
+  .final__crowd img, .final__crowd .is-right { z-index: 0; inset: 0 auto auto calc(var(--k) * (100% - var(--w)) / (var(--n) - 1)); }
+  .final__crowd :nth-child(odd) { z-index: 1; top: calc(var(--w) * var(--drop)); }
+  .milestone--final ul { gap: 5px; margin-top: 8px; }
+  .milestone--final li { padding: 3px 7px 4px; }
+  .milestone--final li b { font-size: 15.5px; }
+  .milestone--final li span { font-size: 11.5px; }
+  .milestone--final .curtain__go { margin-top: 10px; padding: .55em .9em .6em; font-size: 17px; }
+  .milestone__row { margin-top: 9px; }
+  .milestone__minor { font-size: 14px; }
+  .final__which { margin-top: 8px !important; font-size: 12px; }
+  .field { padding: 8px; }
+  /* Соняшники уходят за заголовок, горбики стоят на траве. */
+  .field__bg { inset: auto 0 0; height: 126%; }
+  .field__box { --cell: min(19vw, calc((100dvh - 350px) / var(--rows) * 1.42)); gap: 9px; }
+  .field__head { padding: 6px 11px 8px; }
+  .field__low { grid-template: "dog words" 1fr "real real" auto "go go" auto / auto 1fr; gap: 7px 10px; }
+  .field__dog { width: 112px; height: 104px; margin-bottom: -7px; }
+  .field__dog > * { --h: 154px; }
+  .field :is(.curtain__go, .field__skip) { justify-self: center; }
+  .field__real { text-align: center; }
 }
 
 /* Карточки бонуса на телефоне лежат строками: так крупнее и текст, и место для пальца.
@@ -871,14 +1041,24 @@ img { display: block; -webkit-user-drag: none; }
   /* Об этом говорят сердце наверху и сам прибор. */
   .buff--shame, .buff--still { display: none; }
 }
+/* Высокий телефон: под карточкой хватает места на два ряда. */
+@media (max-aspect-ratio: 9/10) and (min-height: 800px) {
+  .final__crowd { --w: min(34vw, 13vh); --drop: .85; --tall: 2.1; }
+}
 @media (max-aspect-ratio: 9/10) and (max-height: 600px) {
   .milestone--final .milestone__card { padding: 8px 11px 12px; }
   .milestone--final h2 { margin-top: 5px; font-size: 24px; }
   .milestone--final .milestone__said { margin-top: 2px; font-size: 14px; }
   .milestone--final ul { gap: 3px; margin-top: 6px; }
-  .milestone--final li { padding: 3px 9px; font-size: 13px; }
-  .milestone--final .curtain__go { margin-top: 9px; }
+  .milestone--final li { padding: 2px 6px 3px; }
+  .milestone--final .curtain__go { margin-top: 8px; }
+  .final__which span { display: none; }
   .final__timer .flap { height: 31px; font-size: 22px; }
+}
+/* Длинная цена, «20,7 скстлн»: на узкой карточке мельче. */
+@media (max-aspect-ratio: 9/10) and (max-width: 560px) {
+  .row.is-long .row__price { padding: .18em .35em; font-size: 11.5px; }
+  .row.is-long .row__effect { font-size: 10.5px; }
 }
 @media (max-aspect-ratio: 9/10) and (max-width: 380px) {
   .hint b { font-size: 12px; }
@@ -887,6 +1067,8 @@ img { display: block; -webkit-user-drag: none; }
   .row__name { font-size: 12.5px; }
   .row__effect { font-size: 10.5px; }
   .row__price { padding: .05em .35em; font-size: 12px; }
+  .row.is-long .row__price { padding: .15em .25em; font-size: 10.5px; }
+  .row.is-long .row__effect { font-size: 9.5px; }
 }
 @media (max-aspect-ratio: 9/10) and (max-width: 340px) {
   .paper__head { padding-right: 46px; }
@@ -957,6 +1139,7 @@ img { display: block; -webkit-user-drag: none; }
 @media (max-height: 520px) and (min-aspect-ratio: 9/10) {
   :root { --panel: clamp(270px, 38vw, 350px); --hud: 54px; }
   .play > * { --d: min(44cqw, 50cqh); --base: 6px; }
+  [data-scene='tck'] .play { --one: 1.5; --duo: 1.36; --police: 1.56; --signs: 50px; }
   .bubble { font-size: 13px; padding: .5em .65em; }
   .hud { padding: 6px 8px; gap: 8px; }
   .score { padding: 2px 9px 2px 4px; }
@@ -1070,11 +1253,41 @@ img { display: block; -webkit-user-drag: none; }
   .milestone .milestone__gain { font-size: 13px; }
   .milestone--final .milestone__card { display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: center; width: min(640px, 100%); padding: 8px 14px 10px; }
   .milestone--final h2 { margin: 0; }
+  .milestone--final .milestone__top { display: none; }
   .milestone--final .final__timer { grid-row: 1 / 3; }
-  .milestone--final ul { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; margin-top: 7px; }
-  .milestone--final li { padding: 3px 9px; font-size: 13px; }
-  .milestone--final .curtain__go { grid-column: 1 / -1; justify-self: center; margin-top: 8px; }
-  .final__crowd { --w: min(118vw / var(--n), 19vh); }
+  .milestone--final :is(ul, .final__which, .milestone__row, .curtain__go) { grid-column: 1 / -1; }
+  /* По четыре в ряд, последний ряд растягивается. */
+  .milestone--final ul { display: flex; flex-wrap: wrap; margin-top: 7px; }
+  .milestone--final li { flex: 1 1 calc(25% - 6px); padding: 3px 6px 4px; }
+  .milestone--final li b { font-size: 14px; }
+  .milestone--final li span { font-size: 11px; }
+  .milestone--final .curtain__go { justify-self: center; margin-top: 8px; padding: .4em 1em .5em; }
+  .milestone--final .curtain__go small { font-size: 12px; }
+  .milestone__row { margin-top: 7px; }
+  .milestone__minor { padding: .35em .9em .4em; font-size: 13.5px; }
+  .final__which { margin-top: 6px !important; font-size: 11.5px; }
+  .final__which b { font-size: 13px; }
+  .field { padding: 6px 10px; }
+  /* Поле слева, Патрон и слова справа. */
+  .field__box { --cell: min(12.5vw, calc((100dvh - 14px) / var(--rows) * 1.42)); grid-template: "grid head" auto "grid low" 1fr / auto minmax(0, 270px); gap: 8px 16px; align-items: center; width: auto; }
+  .field__grid { grid-area: grid; }
+  .field__head { grid-area: head; padding: 4px 10px 6px; }
+  .field__head h2 { font-size: 15px; }
+  .field__count { font-size: 12.5px; }
+  .field__low { grid-area: low; grid-template: "dog words" 1fr "real real" auto "go go" auto / auto 1fr; gap: 5px 8px; }
+  .field__dog { width: 96px; height: 92px; margin-bottom: -5px; }
+  .field__dog > * { --h: 134px; }
+  .field__words { font-size: 14px; }
+  .field__real { font-size: 11.5px; }
+  .field .curtain__go { justify-self: center; font-size: 16px; }
+  .field__skip { justify-self: center; padding: .4em .8em; font-size: 13px; }
+  .milestone--final .milestone__emblem { top: 6px; width: 58px; }
+  .final__table { display: none; }
+  /* Сбоку места на одного: стоят лесенкой. */
+  .final__crowd { --side: calc((100vw - 640px) / 2); --w: min(19vh, calc(var(--side) * .9)); }
+  .final__crowd img { z-index: calc(2 - var(--i)); }
+  .final__crowd :is(:nth-child(2), :nth-last-child(2)) { z-index: 1; bottom: calc(var(--w) * .2); }
+  .final__crowd :is(:nth-child(3), :nth-last-child(3)) { bottom: calc(var(--w) * 1.02); }
 }
 
 /* Самый низкий телефон лёжа: попапу не хватает десятка точек. */
@@ -1088,6 +1301,8 @@ img { display: block; -webkit-user-drag: none; }
   /* Справа от прибора лоток, и места там на него одного. */
   .buffs { left: auto; right: calc(50% + var(--d) * .5 + 8px); bottom: 52px; max-width: none; justify-items: end; }
   .face__farm, .buff--shame { display: none; }
+  /* Рядом с карточкой финала толпе места нет. */
+  .final__crowd { display: none; }
 }
 
 /* Много героев на невысоком экране: подпись с доходом уступает место портрету. */

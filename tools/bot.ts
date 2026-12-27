@@ -4,18 +4,21 @@
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { isFolder, SCENES, type RowDef } from '../src/data/scenes.ts';
-import { REGIONS } from '../src/data/balance.ts';
+import { FIELD, REGIONS, STEPS } from '../src/data/balance.ts';
 import { SCENE_TEXTS } from '../src/data/texts.ts';
-import { buy, click, makeOffer, openNext, takeBonus, takeRegion, tick } from '../src/game/actions.ts';
+import { buy, catchIt, click, makeOffer, openNext, takeBonus, takeStep, tick } from '../src/game/actions.ts';
 import {
   answerHimprom, answerPetty, callMontage, canPassLaw, canPause, giveToNabu, passLaw, pullPause, waitingTape,
 } from '../src/game/cases.ts';
+import { ENDINGS, lastSeason, markEnding, newSeason } from '../src/game/endings.ts';
 import { answerEvent, answerQuiz, pickQuestion, tickEvents } from '../src/game/events.ts';
+import { clearField, newField, sniff } from '../src/game/field.ts';
+import { MEDALS, newMedals } from '../src/game/medals.ts';
 import {
-  autoIncome, canBuy, canOpenNext, canTakeRegion, force, goalCost, hidnistRate, nextNeed, nezlamnistRate,
+  autoIncome, canBuy, canOpenNext, canTakeStep, force, goalCost, hidnistRate, nextNeed, nezlamnistRate,
   pendingBonuses, price, totalAuto, unit,
 } from '../src/game/economy.ts';
-import { lastScene, level, newGame, sceneAt, type BonusId, type GameState } from '../src/game/state.ts';
+import { lastScene, level, newGame, sceneAt, type BonusId, type EndingId, type GameState } from '../src/game/state.ts';
 
 type Choice = (options: BonusId[], random: () => number) => BonusId;
 
@@ -47,6 +50,10 @@ interface Player {
   levers: boolean;
   /** События: берёт доход сейчас, берёт очки, не успевает ответить. */
   events: 'money' | 'points' | 'miss';
+  /** Какую долю летящих подарков ловит. */
+  catches: number;
+  /** Сколько мин находит на поле. 0 — просит Патрона сделать всё самому. */
+  mines: number;
 }
 
 const first = (...order: BonusId[]): Choice => (options, random) =>
@@ -54,15 +61,15 @@ const first = (...order: BonusId[]): Choice => (options, random) =>
 
 const HUMAN = {
   lookAround: 3, glance: 2.5, buyPause: 1.2, readPause: 3, idle: 0.12, smart: false, rounds: 90,
-  folders: 'nabu', greedy: false, levers: false, events: 'points',
+  folders: 'nabu', greedy: false, levers: false, events: 'points', catches: 0.5, mines: 2,
 } as const;
 const USUAL = { ...HUMAN, cps: [4.5, 1.2] as [number, number] };
 const PLAYERS: Player[] = [
-  { ...HUMAN, name: 'бот без ошибок', cps: [4, 1], lookAround: 0, glance: 0.5, buyPause: 0, readPause: 0, idle: 0, smart: true, rounds: 20 },
-  { ...HUMAN, name: 'азартный', cps: [6, 2.5], lookAround: 2, glance: 1.5, buyPause: 0.9, readPause: 1.5, idle: 0.05, rounds: 60, greedy: true, events: 'money' },
+  { ...HUMAN, name: 'бот без ошибок', cps: [4, 1], lookAround: 0, glance: 0.5, buyPause: 0, readPause: 0, idle: 0, smart: true, rounds: 20, catches: 1, mines: 3 },
+  { ...HUMAN, name: 'азартный', cps: [6, 2.5], lookAround: 2, glance: 1.5, buyPause: 0.9, readPause: 1.5, idle: 0.05, rounds: 60, greedy: true, events: 'money', catches: 0.8, mines: 3 },
   { ...USUAL, name: 'обычный' },
   { ...HUMAN, name: 'неспешный', cps: [3.5, 0.6], lookAround: 4, glance: 4, buyPause: 1.5, readPause: 4, idle: 0.2, rounds: 150 },
-  { ...HUMAN, name: 'ленивый', cps: [2, 0.1], glance: 8, idle: 0.2, rounds: 240, events: 'miss' },
+  { ...HUMAN, name: 'ленивый', cps: [2, 0.1], glance: 8, idle: 0.2, rounds: 240, events: 'miss', catches: 0, mines: 0 },
   { ...USUAL, name: 'не возвращается', rounds: Infinity },
   { ...USUAL, name: 'берёт рекорды', choose: first('record', 'more', 'quote') },
   { ...USUAL, name: 'берёт сиюминутное', choose: first('rush', 'sale', 'tranche') },
@@ -72,7 +79,7 @@ const PLAYERS: Player[] = [
   { ...USUAL, name: 'всё монтаж и рычаги', folders: 'montage', greedy: true, levers: true, events: 'money' },
   { ...USUAL, name: 'на плёнки не отвечает', folders: 'ignore' },
   {
-    ...USUAL, name: 'худшие решения', rounds: Infinity, folders: 'montage', greedy: true, levers: true, events: 'miss',
+    ...USUAL, name: 'худшие решения', rounds: Infinity, folders: 'montage', greedy: true, levers: true, events: 'miss', catches: 0, mines: 0,
     choose: first('record', 'rush', 'sale', 'tranche'),
   },
 ];
@@ -186,24 +193,36 @@ function answerCard(state: GameState, player: Player, random: () => number): boo
 }
 
 interface Run {
+  state: GameState;
+  ending: EndingId | null;
   firstBonus: number;
   /** Когда открыта каждая следующая сцена, потом когда взята каждая область. */
   opened: number[];
   regions: number[];
   shifts: number;
-  /** Самая длинная пауза между попапами. */
+  /** Самая длинная пауза между попапами, и она же, если считать ещё и шаги области. */
   gap: number;
+  quiet: number;
+  /** Где она случилась: сцена или шаг области. */
+  quietAt: string;
   /** Сколько секунд цель ждала только очков, а потужності уже хватало. */
   blocked: number;
   shame: number;
   hours: number;
 }
 
-function play(player: Player, seed: number, limit = 6 * 3600): Run {
+/** Поле с минами: ходит наугад, пока не найдёт сколько умеет. */
+function demine(state: GameState, player: Player, random: () => number): void {
+  if (!player.mines) { clearField(state, null); return; }
+  const field = newField(random);
+  field.cells.forEach(({ find }, i) => { if (find === 'mine' && field.found < player.mines) sniff(field, i); });
+  clearField(state, field);
+}
+
+function play(player: Player, seed: number, state = newGame(), limit = 6 * 3600): Run {
   const random = seeded(seed);
   const choose: Choice = player.choose ?? ((options, r) => options[Math.floor(r() * options.length)]!);
-  const state = newGame();
-  const run: Run = { firstBonus: NaN, opened: [], regions: [], shifts: 0, gap: 0, blocked: 0, shame: 0, hours: 0 };
+  const run: Run = { state, ending: null, firstBonus: NaN, opened: [], regions: [], shifts: 0, gap: 0, quiet: 0, quietAt: '', blocked: 0, shame: 0, hours: 0 };
   let time = 0;
   let busy = player.lookAround;
   /** Попап открыт: кликать и покупать нельзя, автофарм идёт. */
@@ -212,12 +231,21 @@ function play(player: Player, seed: number, limit = 6 * 3600): Run {
   let nextGlance = player.glance;
   let nextRound = player.rounds;
   let lastBonus = 0;
+  let lastNews = 0;
+  const place = () => {
+    const region = REGIONS[state.regions];
+    return state.scenes.length === SCENES.length && region ? `${region.id}/${STEPS[state.step]!.id}` : SCENES[lastScene(state)]!.id;
+  };
+  const news = (where = place()) => {
+    if (time - lastNews > run.quiet) { run.quiet = time - lastNews; run.quietAt = where; }
+    lastNews = time;
+  };
   while (time < limit) {
     const dt = time < 900 ? 0.1 : 0.25;
     const cps = player.cps[time < 900 ? 0 : 1];
     time += dt;
     tick(state, dt, reading > 0);
-    tickEvents(state, dt, reading > 0, random);
+    for (const { what } of tickEvents(state, dt, reading > 0, random)) if (what === 'fly' && random() < player.catches) catchIt(state);
     if (state.shame) run.shame += dt;
     if (reading > 0) { reading -= dt; continue; }
     const i = state.view;
@@ -228,11 +256,13 @@ function play(player: Player, seed: number, limit = 6 * 3600): Run {
       run.gap = Math.max(run.gap, time - lastBonus);
       run.shifts++;
       lastBonus = time;
+      news();
       reading = player.readPause;
       continue;
     }
     if (time >= nextGlance) {
       nextGlance = time + player.glance;
+      newMedals(state);
       const event = state.events.active?.id;
       if (event && player.events !== 'miss') answerEvent(state, player.events === 'money' || event === 'beaver', random);
       if (answerCard(state, player, random)) { reading = player.readPause * 1.5; continue; }
@@ -246,10 +276,13 @@ function play(player: Player, seed: number, limit = 6 * 3600): Run {
         busy += player.lookAround;
         continue;
       }
-      if (canTakeRegion(state)) {
-        takeRegion(state);
-        run.regions.push(time);
-        if (state.regions === REGIONS.length) break;
+      if (canTakeStep(state)) {
+        const where = place();
+        const step = takeStep(state);
+        news(where);
+        if (step === 'mines') { demine(state, player, random); reading = player.mines ? FIELD.tries * 3 : player.readPause; }
+        if (step === 'train') run.regions.push(time);
+        if (state.regions === REGIONS.length) { run.ending = markEnding(state); newMedals(state); break; }
         continue;
       }
       const cost = goalCost(state)!;
@@ -283,18 +316,30 @@ const clock = (s: number) => {
 
 function report(player: Player, games: number): string {
   const runs = Array.from({ length: games }, (_, seed) => play(player, seed + 1));
-  const line = (get: (r: Run) => number | undefined, format: (n: number) => string) => {
-    const v = runs.map((r) => get(r) ?? NaN).sort((a, b) => (Number.isNaN(a) ? 1 : Number.isNaN(b) ? -1 : a - b));
+  const again = Array.from({ length: lastSeason }, () => [] as Run[]);
+  runs.forEach((run, i) => {
+    let last = run;
+    for (const season of again) season.push(last = play(player, i + 101, newSeason(last.state)));
+  });
+  const line = (get: (r: Run) => number | undefined, format: (n: number) => string, from = runs) => {
+    const v = from.map((r) => get(r) ?? NaN).sort((a, b) => (Number.isNaN(a) ? 1 : Number.isNaN(b) ? -1 : a - b));
     const at = (share: number) => format(v[Math.floor((v.length - 1) * share)]!);
     return `${at(0.5)} (${at(0.1)}–${at(0.9)})`;
   };
-  const stuck = runs.filter((r) => r.regions.length < REGIONS.length).length;
+  const crimea = (r: Run) => r.regions[REGIONS.length - 1];
+  const often = (words: string[]) => {
+    const count = new Map<string, number>();
+    for (const word of words) count.set(word, (count.get(word) ?? 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([word, n]) => `${word} ${n}`).join(', ');
+  };
+  const stuck = [...runs, ...again.flat()].filter((r) => !crimea(r)).length;
   return [
-    `${player.name}: Крим ${line((r) => r.regions[REGIONS.length - 1], clock)}${stuck ? ` · НЕ ДОШЛИ: ${stuck}` : ''}`,
+    `${player.name}: Крим ${line(crimea, clock)}${stuck ? ` · НЕ ДОШЛИ: ${stuck}` : ''}`,
     `  ${player.cps.join(' и ')} клика/с, первый попап ${line((r) => r.firstBonus, (s) => `${s.toFixed(1)} с`)}`,
     `  ${SCENES.slice(1).map((_, i) => `${SCENE_TEXTS[i + 1]!.hero} ${line((r) => r.opened[i], clock)}`).join(' · ')}`,
     `  области: ${REGIONS.map((region, i) => `${region.id} ${line((r) => r.regions[i], clock)}`).join(' · ')}`,
-    `  сдвигов шкалы ${line((r) => r.shifts, String)}, самая длинная пауза без попапа ${line((r) => r.gap, clock)}, ждали только очков ${line((r) => r.blocked, clock)}, сорому ${line((r) => r.shame, clock)}, диктофон ${line((r) => r.hours, (h) => `${Math.round(h)} год`)}`,
+    `  сдвигов шкалы ${line((r) => r.shifts, String)}, самая длинная пауза без попапа ${line((r) => r.gap, clock)}, без попапа и шага ${line((r) => r.quiet, clock)} [${often(runs.map((r) => r.quietAt))}], ждали только очков ${line((r) => r.blocked, clock)}, сорому ${line((r) => r.shame, clock)}, диктофон ${line((r) => r.hours, (h) => `${Math.round(h)} год`)}`,
+    `  концовки: ${ENDINGS.map((id) => `${id} ${runs.filter(({ ending }) => ending === id).length}`).join(', ')} · медалей ${line((r) => r.state.medals.length, String)} из ${MEDALS.length} · круги ${again.map((season) => line(crimea, clock, season)).join(' · ')}`,
   ].join('\n');
 }
 

@@ -1,7 +1,7 @@
 // Список прокачки и цель «Відкрити …».
 import * as B from '../data/balance.ts';
 import { isFolder, portrait, SCENES, type RowDef, type RowKind } from '../data/scenes.ts';
-import { REGION_TEXTS, SCENE_TEXTS, T } from '../data/texts.ts';
+import { PODIUM, REGION_TEXTS, SCENE_TEXTS, STEP_TEXTS, T } from '../data/texts.ts';
 import {
   autoIncome, canBuy, canReachGoal, critChance, force, goalCost, isLast, isMap, legacyLevels, maxLevel, price, sourceOf, unit,
   type Points,
@@ -14,7 +14,7 @@ import { MapView } from './map.ts';
 
 interface Handlers {
   buy(row: RowDef, el: HTMLElement): void;
-  /** Открыть следующего героя или вернуть область. */
+  /** Открыть следующего героя или сделать шаг на карте. */
   goal(): void;
   goTo(index: number): void;
 }
@@ -59,6 +59,10 @@ function effect(state: GameState, index: number, row: RowDef): [wide: string, na
     case 'volunteer': return [`Гідність +${comma(B.VOLUNTEER_HIDNIST_PER_SEC)}${PER_SEC}`, 'Гідність'];
     case 'bodycam': return ['Буси їдять удвічі менше гідності', 'Їсть удвічі менше'];
     case 'support': return ['Буси більше не їдять гідність', 'Більше не їсть'];
+    case 'guest': {
+      const from = SCENES.findIndex(({ id }) => id === SCENES[index]!.guest);
+      return [T.guestDoes(comma(B.GUEST_MULT), SCENE_TEXTS[from]!.whose), T.guestShort(comma(B.GUEST_MULT))];
+    }
     case 'concern': return [`${B.CONCERN_WAIT} с не клікаєш: наступний клік ×${B.CONCERN_MULT}`, `${B.CONCERN_WAIT} с тиші: ×${B.CONCERN_MULT}`];
   }
   const after: GameState = {
@@ -93,6 +97,8 @@ export class Shop {
   private goalSum = h('span', { class: 'goal__sum' }, this.goalJoke, this.goalText);
   private goalBar = h('i');
   private goalNote = h('small', { class: 'goal__note wide' });
+  /** Шаги области: мины, свет, поезд. */
+  private goalSteps = h('span', { class: 'goal__steps', hidden: true }, ...B.STEPS.map(() => h('i')));
   private goal: HTMLButtonElement;
   private goalMap = new MapView();
   private needs: NeedView[];
@@ -105,7 +111,7 @@ export class Shop {
     this.handlers = handlers;
     this.goal = h('button', { class: 'goal', type: 'button', onclick: () => this.onGoal() },
       h('span', { class: 'goal__pic' }, this.goalPic),
-      h('span', { class: 'goal__text' }, this.goalName, h('span', { class: 'goal__bar' }, this.goalBar), this.goalSum, this.goalNote));
+      h('span', { class: 'goal__text' }, h('span', { class: 'goal__top' }, this.goalName, this.goalSteps), h('span', { class: 'goal__bar' }, this.goalBar), this.goalSum, this.goalNote));
     this.needs = (['nezlamnist', 'hidnist'] as const).map((id) => {
       const num = h('b');
       const from = sourceOf(id);
@@ -184,7 +190,10 @@ export class Shop {
       el.classList.toggle('is-seized', seized > 0);
       setText(view.effect, seized && maxed ? T.seized(seized, own.length) : wide);
       setText(view.brief, seized && maxed ? T.seized(seized, own.length) : narrow);
-      setText(view.price, maxed ? '✓' : short(cost));
+      const cash = maxed ? '✓' : short(cost);
+      setText(view.price, cash);
+      // На телефоне «20,7 скстлн» обычным размером вылезает за край карточки.
+      view.el.classList.toggle('is-long', cash.length > 9);
       setText(view.level, lvl ? String(lvl) : '');
       const share = maxed || can ? 0 : state.balance / (cost * unit(index));
       view.bar.style.transform = `scaleX(${share.toFixed(3)})`;
@@ -221,21 +230,25 @@ export class Shop {
     }
 
     this.goalJoke.hidden = !lacks.length || !enough;
+    const map = isMap(index);
+    this.goalSteps.hidden = !map || !cost;
+    const enter = SCENE_TEXTS[index + 1]?.enter ?? PODIUM;
     if (done) {
       const last = state.scenes.length - 1;
       setText(this.goalName, SCENE_TEXTS[index + 1]!.hero);
-      setText(this.goalText, `${T.goalDone} →`);
+      setText(this.goalText, `${enter.done} →`);
       setText(this.note, `${T.legacyHint} ${SCENE_TEXTS[last]!.whose}`);
       return;
     }
-    const map = isMap(index);
-    if (map) this.goalMap.update(state.regions);
+    if (map) this.goalMap.update(state.regions, state.step);
+    [...this.goalSteps.children].forEach((el, i) => el.classList.toggle('is-done', i < state.step));
+    const step = map && cost ? STEP_TEXTS[B.STEPS[state.step]!.id] : null;
     if (!cost) {
       setText(this.goalName, T.mapDone);
       setText(this.goalText, T.mapDoneSum);
     } else {
-      setText(this.goalName, map ? `${T.regionOpen} ${REGION_TEXTS[B.REGIONS[state.regions]!.id].what}` : `${T.open} ${SCENE_TEXTS[index + 1]!.whom}`);
-      setText(this.goalText, ready ? (map ? T.regionReady : isMap(index + 1) ? T.goalReadyMap : SCENES[index + 1]!.silent ? T.goalReadySilent : T.goalReady)
+      setText(this.goalName, step ? step.name(REGION_TEXTS[B.REGIONS[state.regions]!.id]) : `${T.open} ${SCENE_TEXTS[index + 1]!.whom}`);
+      setText(this.goalText, ready ? (step ?? enter).ready
         : enough ? T.lacks(lacks.join(` ${T.and} `))
           : `${short(state.balance / unit(index))} / ${withUnit(cost.price, index)}`);
     }

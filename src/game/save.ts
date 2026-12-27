@@ -1,7 +1,8 @@
 // Сохранение: JSON с номером версии. Сам localStorage трогает только src/ui.
-import { REGIONS, UNIT_STEP } from '../data/balance.ts';
+import { REGIONS, SEASON_MULT, STEPS, UNIT_STEP } from '../data/balance.ts';
 import { SCENES } from '../data/scenes.ts';
 import { FOLDER_SCENE } from './economy.ts';
+import { endingOf } from './endings.ts';
 import { newGame, newScene, SAVE_VERSION, type GameState } from './state.ts';
 
 export const SAVE_KEY = 'potuzhnometr.save';
@@ -80,6 +81,10 @@ export function deserialize(json: string | null, now: number):
       nezlamnist: num(raw.nezlamnist),
       hidnist: num(raw.hidnist),
       regions: Math.min(num(raw.regions), REGIONS.length),
+      step: Math.min(num(raw.step), STEPS.length - 1),
+      season: Math.min(num(raw.season), SEASON_MULT.length - 1),
+      medals: Array.isArray(raw.medals) ? raw.medals : [],
+      endings: Array.isArray(raw.endings) ? raw.endings : [],
       scenes,
       view: Math.min(num(raw.view), scenes.length - 1),
       minute: num(raw.minute),
@@ -90,6 +95,8 @@ export function deserialize(json: string | null, now: number):
       quiz: { ...fresh.quiz, ...raw.quiz },
       stats: { ...fresh.stats, ...raw.stats },
     };
+    // Финал досмотрели, когда концовка была одна на всех.
+    if (state.free && !state.endings.length) state.endings.push(endingOf(state));
     return { state, away: Math.max(0, (now - num(file.savedAt, now)) / 1000) };
   } catch {
     return null;

@@ -1,7 +1,7 @@
 // Герой-кукла. Голова, рука и тело — отдельные картинки на общем холсте, рот и веки лежат поверх головы.
 // Режут их tools/sprite.sh, patron.sh и heroes.sh, двигает этот файл. Холст и суставы каждого героя — в styles.css.
 import { art, hasOwn, hasSprite } from './art.ts';
-import { calm, h, replay } from './dom.ts';
+import { calm, h } from './dom.ts';
 import { Spring } from './spring.ts';
 
 const PARTS = ['arm', 'neck', 'body', 'ear_l', 'ear_r', 'head', 'mouth', 'lids'] as const;
@@ -24,7 +24,6 @@ export const isPair = (look: string) => hasSprite(`${look}2_head`);
 export function preload(hero: string, look = hero): void {
   const names = PARTS.map((part) => partArt(hero, look, part));
   if (isPair(look)) names.push(...PARTS.map((part) => partArt(hero, `${look}2`, part)));
-  if (hasSprite(`${look}_ride`)) names.push(art(`${look}_ride`));
   for (const src of new Set(names)) if (src) new Image().src = src;
 }
 
@@ -178,15 +177,13 @@ class Puppet {
   }
 }
 
-/** Кто у трибуны: один герой или двое, за ними бывает машина. Двигаются вместе, говорят по очереди. */
+/** Кто у прибора: один герой или двое. Двигаются вместе, говорят по очереди. */
 export class Crew {
   private first = new Puppet();
   private second = new Puppet(-1);
-  private ride = h('img', { class: 'ride', alt: '', draggable: 'false', hidden: true });
   private speaker = this.first;
   private pair = false;
-  /** Снизу вверх. Первой стоит машина: между ней и героями поднимаются картонки. */
-  readonly els: HTMLElement[] = [this.ride, this.first.el, this.second.el];
+  readonly els: HTMLElement[] = [this.first.el, this.second.el];
 
   constructor() { this.second.el.hidden = true; }
 
@@ -196,11 +193,6 @@ export class Crew {
     this.pair = isPair(look);
     this.second.el.hidden = !this.pair;
     if (this.pair) this.second.dress(hero, `${look}2`);
-    this.ride.hidden = !hasSprite(`${look}_ride`);
-    if (!this.ride.hidden) {
-      this.ride.src = art(`${look}_ride`);
-      replay(this.ride, 'is-in');
-    }
     this.speaker.mouth(false);
     this.speaker = this.first;
     return true;

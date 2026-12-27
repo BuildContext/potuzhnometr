@@ -1,6 +1,6 @@
-// Картинка по имени: настоящий спрайт из assets/sprites, а пока его нет — рисованная заглушка.
+// Картинка по имени: настоящий спрайт из assets/sprites, а пока его нет — рисунок кодом.
 import { portrait, SCENES } from '../data/scenes.ts';
-import type { GameState } from '../game/state.ts';
+import { level, type GameState } from '../game/state.ts';
 import { FACES } from './faces.ts';
 import { placeholder } from './placeholders.ts';
 
@@ -23,5 +23,19 @@ export const heroOf = (state: GameState, index: number): string => {
   return silent && state.cases.tapes > 0 ? `${hero}_gone` : hero;
 };
 
-export const faceOf = (state: GameState, index: number): string =>
-  (SCENES[index]!.silent ? `${heroOf(state, index)}_idle` : portrait(SCENES[index]!));
+/** В каком он образе. Меняется с каждым уровнем «Ривка», а кто стареет, тот ещё и с каждым кругом. */
+export function lookOf(state: GameState, index: number): string {
+  const { looks, ages } = SCENES[index]!;
+  const scene = state.scenes[index];
+  const worn = (scene ? level(scene, 'dash') : 0) + (ages ? state.season : 0);
+  return (looks && worn > 0 && looks[Math.min(worn, looks.length) - 1]) || heroOf(state, index);
+}
+
+/** Портрет в кружке: тоже в нынешнем образе, если тот нарисован целиком. */
+export function faceOf(state: GameState, index: number): string {
+  const scene = SCENES[index]!;
+  if (scene.portrait) return scene.portrait;
+  const look = `${lookOf(state, index)}_idle`;
+  // Пустое кресло нарисовано кодом, остальные образы бывают только картинкой.
+  return scene.silent || hasSprite(look) ? look : portrait(scene);
+}

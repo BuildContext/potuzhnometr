@@ -1,5 +1,5 @@
-// Верх экрана: счёт, портреты открытых героев и таймер, который не меняется.
-import { SCENE_TEXTS, T, UNITS } from '../data/texts.ts';
+// Верх экрана: счёт, портреты открытых героев и таймер, который не меняется. В новом круге меняется слово: не неділі, а місяці.
+import { SCENE_TEXTS, SEASONS, T, UNITS } from '../data/texts.ts';
 import { autoIncome, hasSomethingToBuy, isLast, pendingBonuses, pointsOpen, totalAuto, unit, type Points } from '../game/economy.ts';
 import type { GameState } from '../game/state.ts';
 import { art, faceOf } from './art.ts';
@@ -22,6 +22,7 @@ export class Hud {
   private faces = h('nav', { class: 'faces', 'aria-label': 'Герої' });
   private buttons: { el: HTMLButtonElement; farm: HTMLElement; income: HTMLElement; pic: HTMLImageElement; face: string }[] = [];
   private flaps: HTMLElement[];
+  private word = h('b');
   private timer: HTMLElement;
   private nextFlip = performance.now() + 25_000;
   private shownBalance = 0;
@@ -31,9 +32,8 @@ export class Hud {
     this.onFace = onFace;
     this.flaps = [...T.timerNumber].map((c) => h('span', { class: 'flap' }, c));
     this.timer = h('button', {
-      class: 'timer', type: 'button', 'aria-label': `${T.timerTop}: ${T.timerNumber} ${T.timerWord}`,
-      onclick: () => this.flip(),
-    }, h('small', {}, T.timerTop), h('span', { class: 'timer__row' }, ...this.flaps, h('b', {}, T.timerWord)));
+      class: 'timer', type: 'button', onclick: () => this.flip(),
+    }, h('small', {}, T.timerTop), h('span', { class: 'timer__row' }, ...this.flaps, this.word));
     this.points = (['nezlamnist', 'hidnist'] as const).map((id) => {
       const num = h('b');
       const el = h('span', { class: `score__points score__points--${id}`, title: T[id], hidden: true },
@@ -98,8 +98,18 @@ export class Hud {
     this.shownBalance = state.balance / unit(state.view);
   }
 
+  /** Который круг, таким и словом: неділі, місяці, роки. */
+  private season(index: number): void {
+    const { word } = SEASONS[index]!;
+    if (this.word.textContent === word) return;
+    this.word.textContent = word;
+    this.timer.setAttribute('aria-label', `${T.timerTop}: ${T.timerNumber} ${word}`);
+    document.title = `${T.title}: ще ${T.timerNumber} ${word}`;
+  }
+
   update(state: GameState): void {
     const { view } = state;
+    this.season(state.season);
     const auto = totalAuto(state);
     setText(this.auto, auto > 0 ? `+${power(auto)}/с` : '');
     for (const { id, el, num } of this.points) {
