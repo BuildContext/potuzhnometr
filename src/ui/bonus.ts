@@ -2,19 +2,18 @@
 import * as B from '../data/balance.ts';
 import { SCENES } from '../data/scenes.ts';
 import { BONUS_TAGS, bonusName, inSeason, T } from '../data/texts.ts';
-import { pointsBonus } from '../game/actions.ts';
 import { bonusSize, unit } from '../game/economy.ts';
 import { sceneAt, type BonusId, type GameState } from '../game/state.ts';
 import { art, hasOwn } from './art.ts';
 import { h, replay, setText, unbroken } from './dom.ts';
-import { plural, short, withUnit } from './format.ts';
+import { percent, plural, withUnit } from './format.ts';
 
 function effect(state: GameState, index: number, id: BonusId): string {
   switch (id) {
     case 'more': return `+${B.BONUS_MORE * 100}% до сили кліку`;
     case 'quote': return `+${Math.round(bonusSize(B.BONUS_QUOTE, index) * 100)}% до автофарму`;
     case 'record': return `+${Math.round(bonusSize(B.BONUS_RECORD, index) * 100)}% до сили кліку, −${B.BONUS_RECORD_COST * 100}% гідності`;
-    case 'nezlamnist': case 'hidnist': return `+${short(pointsBonus(state, index, id))} ${T.lacksOf[id]}`;
+    case 'nezlamnist': case 'hidnist': return `+${percent(B.BONUS_POINTS.rate)} до приросту ${T.lacksOf[id]}, +${percent(B.BONUS_POINTS.side)} до ${id === 'hidnist' ? 'сили кліку' : 'автофарму'}`;
     case 'tranche': return `+${withUnit((sceneAt(state, index).offer?.tranche ?? 0) / unit(index), index)}`;
     case 'rush': return `Кліки ×${B.BONUS_RUSH_MULT} на ${bonusSize(B.BONUS_RUSH_SECONDS, index)} с`;
     case 'sale': {

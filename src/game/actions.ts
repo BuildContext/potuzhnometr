@@ -6,7 +6,7 @@ import { addCase, repealLaw, tickCases } from './cases.ts';
 import { earn } from './earn.ts';
 import {
   autoIncome, bonusSize, boost, canBuy, canOpenNext, canTakeStep, clickForce, critChance, force, goalCost, hidnistRate,
-  nextNeed, nezlamnistRate, pendingBonuses, pointsOpen, price, sourceOf, totalAuto, unit, type Points,
+  makers, nextNeed, nezlamnistRate, pendingBonuses, price, sourceOf, totalAuto, unit, wearStage, worn,
 } from './economy.ts';
 import {
   lastScene, level, newScene, sceneAt, sceneDef, type BonusId, type GameState,
@@ -51,9 +51,17 @@ export function tick(state: GameState, dt: number, choosing = false): void {
   if (!choosing) {
     state.still += dt;
     state.stats.still = Math.max(state.stats.still, state.still);
-    for (const scene of state.scenes) scene.rush = Math.max(0, scene.rush - dt);
+    unwind(state, dt);
   }
   reveal(state);
+}
+
+/** Временное у героев: «клики ×3» и свежий ремонт. */
+function unwind(state: GameState, dt: number): void {
+  for (const scene of state.scenes) {
+    scene.rush = Math.max(0, scene.rush - dt);
+    scene.fresh = Math.max(0, scene.fresh - dt);
+  }
 }
 
 /** Гідність тает до нуля, но не ниже. Съели всю — телемарафон и ТЦК сбавляют, пока она не вернётся. */
@@ -73,7 +81,7 @@ export function offline(state: GameState, seconds: number): number {
   earn(state, gain);
   state.minute = 0;
   if (gain > 0) state.stats.away = Math.max(state.stats.away, Math.min(seconds, B.OFFLINE_MAX_HOURS * 3600));
-  for (const scene of state.scenes) scene.rush = Math.max(0, scene.rush - seconds);
+  unwind(state, seconds);
   // Временное успело пройти, событие никто не ждал. Плёнки и счёт за беседку терпеливее.
   const { timers, levers, events } = state;
   for (const key of Object.keys(timers) as (keyof typeof timers)[]) timers[key] = Math.max(0, timers[key] - seconds);
@@ -117,8 +125,9 @@ export function buyMany(state: GameState, index: number, row: RowDef, times: num
   return bought;
 }
 
-const PERMANENT: BonusId[] = ['more', 'quote', 'record'];
-const INSTANT: BonusId[] = ['nezlamnist', 'hidnist', 'tranche', 'rush', 'sale'];
+/** Первая группа — сила самого героя, вторая — очки, деньги и всё, что на время. */
+const STRONGER: BonusId[] = ['more', 'quote', 'record'];
+const OTHER: BonusId[] = ['nezlamnist', 'hidnist', 'tranche', 'rush', 'sale'];
 
 /** Есть ли от бонуса толк прямо сейчас. */
 function useful(state: GameState, index: number, id: BonusId): boolean {
@@ -126,31 +135,32 @@ function useful(state: GameState, index: number, id: BonusId): boolean {
     case 'quote': return level(sceneAt(state, index), 'auto') > 0;
     // Герои до телемарафона про гідність не говорят. А пока её почти нет, рекорд достался бы даром.
     case 'record': return index >= sourceOf('hidnist') && state.hidnist >= B.SHAME_ENDS_AT;
-    case 'nezlamnist': return pointsOpen(state, id) && nextNeed(state, id) > 0;
-    case 'hidnist': return index >= sourceOf('hidnist') && nextNeed(state, 'hidnist') > 0;
+    // Ускорять можно только то, что уже капает: без пунктов и волонтеров прибавка ничего не даёт.
+    case 'nezlamnist': return nextNeed(state, id) > 0 && makers(state, id) > 0;
+    case 'hidnist': return index >= sourceOf(id) && nextNeed(state, id) > 0 && makers(state, id) > 0;
     default: return true;
   }
 }
 
 /** Готовит варианты бонуса, если заполненная шкала ждёт. Среди них всегда есть
- *  один постоянный и один на очки или время. */
+ *  один на силу героя и один из другой группы. */
 export function makeOffer(state: GameState, index: number, random: Random): boolean {
   const scene = sceneAt(state, index);
   if (scene.offer) return true;
   if (pendingBonuses(state, index) === 0) return false;
 
   const take = (pool: BonusId[]) => pool.splice(Math.floor(random() * pool.length), 1)[0]!;
-  const permanent = PERMANENT.filter((id) => useful(state, index, id));
-  const instant = INSTANT.filter((id) => useful(state, index, id));
-  const options = [take(permanent), take(instant)];
-  if (state.offersTaken >= B.SMALL_OFFERS) options.push(take([...permanent, ...instant]));
+  const stronger = STRONGER.filter((id) => useful(state, index, id));
+  const other = OTHER.filter((id) => useful(state, index, id));
+  const options = [take(stronger), take(other)];
+  if (state.offersTaken >= B.SMALL_OFFERS) options.push(take([...stronger, ...other]));
   options.sort(() => random() - 0.5);
 
   scene.offer = { options, tranche: state.minute * bonusSize(B.BONUS_TRANCHE_SHARE, index) };
   return true;
 }
 
-/** Игрок выбрал бонус: он применяется, шкала сдвигается. */
+/** Игрок выбрал бонус: он применяется, шкала сдвигается, прибор стареет. */
 export function takeBonus(state: GameState, index: number, id: BonusId): boolean {
   const scene = sceneAt(state, index);
   const { offer } = scene;
@@ -159,20 +169,45 @@ export function takeBonus(state: GameState, index: number, id: BonusId): boolean
   scene.shifts++;
   state.offersTaken++;
   switch (id) {
-    case 'more': scene.more++; break;
-    case 'quote': scene.quote++; break;
+    case 'more': case 'quote': case 'nezlamnist': case 'hidnist': scene[id]++; break;
     case 'record': scene.record++; state.hidnist *= 1 - B.BONUS_RECORD_COST; break;
     case 'rush': scene.rush += bonusSize(B.BONUS_RUSH_SECONDS, index); break;
     case 'sale': scene.sale += bonusSize(B.BONUS_SALE_BUYS, index); break;
     case 'tranche': earn(state, offer.tranche); break;
-    case 'nezlamnist': case 'hidnist': state[id] += pointsBonus(state, index, id); break;
   }
+  age(state, index);
   return true;
 }
 
-/** Сколько очков даёт бонус этого героя: доля от ближайшей цели, которой они нужны. */
-export const pointsBonus = (state: GameState, index: number, id: Points) =>
-  Math.round(nextNeed(state, id) * bonusSize(id === 'hidnist' ? B.BONUS_HIDNIST_SHARE : B.BONUS_NEZLAMNIST_SHARE, index));
+/** Каждый сдвиг шкалы бьёт по прибору. С новой стадией ремонт дорожает. */
+export function age(state: GameState, index: number): void {
+  const scene = sceneAt(state, index);
+  const stage = wearStage(scene);
+  scene.wear++;
+  if (wearStage(scene) > stage) scene.fix = repairPrice(state, index);
+}
+
+/** Во что обойдётся ремонт на этой стадии, в потугах: доход за столько-то секунд. После паузы последняя минута пуста,
+ *  поэтому не меньше автофарма, а пока нет и его — не меньше клика в секунду. */
+const repairPrice = (state: GameState, index: number) =>
+  Math.max(state.minute / B.BONUS_TRANCHE_SECONDS, totalAuto(state), force(state, index) * unit(index))
+    * B.REPAIR.seconds[wearStage(sceneAt(state, index)) - 1]!;
+
+export const canRepair = (state: GameState, index: number) => {
+  const scene = sceneAt(state, index);
+  return wearStage(scene) > 0 && state.balance >= scene.fix;
+};
+
+/** Ремонт: прибор снова как новый, только с ещё одной заплаткой, и клики недолго вдвое сильнее. */
+export function repair(state: GameState, index: number): boolean {
+  if (!canRepair(state, index)) return false;
+  const scene = sceneAt(state, index);
+  state.balance -= scene.fix;
+  scene.wear = scene.fix = 0;
+  scene.repairs++;
+  scene.fresh = B.REPAIR.lasts;
+  return true;
+}
 
 /** Что усиливает и нового героя с первого же клика: круг и медали. */
 const forever = (state: GameState) => B.SEASON_MULT[state.season]! * (1 + B.MEDAL_MULT * state.medals.length);
@@ -190,7 +225,8 @@ export function openingSummary(state: GameState) {
     oldClick,
     /** Во сколько раз первый клик нового героя сильнее последнего клика прошлого. */
     times: (B.UNIT_STEP * (1 + B.LEGACY_PER_LEVEL * levels) * forever(state)) / oldClick,
-    auto: autoIncome(state, i),
+    // Пройденному герою разбитый прибор уже не мешает.
+    auto: autoIncome(state, i) / worn(state, i),
     legacy: B.LEGACY_PER_LEVEL * levels,
     seconds: state.stats.seconds - (state.stats.openedAt[i] ?? 0),
   };

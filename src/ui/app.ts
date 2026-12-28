@@ -3,11 +3,11 @@ import * as B from '../data/balance.ts';
 import { SCENES, type RowDef } from '../data/scenes.ts';
 import { CATCH_TEXTS, EVENT_TEXTS, inSeason, isPromise, MEDAL_TEXTS, REGION_TEXTS, SCENE_TEXTS, SEASONS, STEP_TEXTS, T, type SceneText } from '../data/texts.ts';
 import {
-  buyMany, catchIt, click, concerned, makeOffer, offline, openingSummary, openNext, takeBonus, takeStep, tick,
+  age, buyMany, catchIt, click, concerned, makeOffer, offline, openingSummary, openNext, repair, takeBonus, takeStep, tick,
 } from '../game/actions.ts';
 import {
   autoRate, canOpenNext, canTakeStep, FOLDER_SCENE, force, goalCost, hasSomethingToBuy, isLast, isMap, needle,
-  pendingBonuses, scaleRange, soften, unit,
+  pendingBonuses, scaleRange, soften, unit, wearStage, worn,
 } from '../game/economy.ts';
 import { markEnding, newSeason } from '../game/endings.ts';
 import { answerEvent, tickEvents, type EventNews } from '../game/events.ts';
@@ -30,6 +30,7 @@ import { Minefield } from './minefield.ts';
 import { hush, still, tune, wakeMusic } from './music.ts';
 import { isPair, partsOf } from './puppet.ts';
 import { isHere, ready } from './ready.ts';
+import { RepairButton } from './repair.ts';
 import { Shop } from './shop.ts';
 import { hushMumble, play, playVoice, soundAllowed, type VoiceEvent } from './sound.ts';
 import { Stage } from './stage.ts';
@@ -79,6 +80,9 @@ export class App {
   private tabCount = h('b');
   private rushLeft = h('span');
   private rush = h('span', { class: 'buff buff--rush', hidden: true }, h('span', { class: 'wide' }, 'Кліки '), this.rushLeft);
+  private freshLeft = h('span');
+  private fresh = h('span', { class: 'buff buff--fresh', hidden: true },
+    h('img', { loading: 'lazy', src: art('tool_wrench'), alt: '' }), h('span', { class: 'wide' }, T.fresh), this.freshLeft);
   private sale = h('span', { class: 'buff buff--sale', hidden: true });
   private still = h('span', { class: 'buff buff--still', hidden: true }, h('span', { class: 'wide' }, `${T.concern} `), `×${B.CONCERN_MULT}`);
   /** На узкой сцене только пустое сердце и число: слова закрыли бы предел шкалы. */
@@ -99,6 +103,7 @@ export class App {
     save: () => this.save(),
   });
   private toast = new Toast((yes, el) => this.answer(yes, el));
+  private wrench = new RepairButton(() => this.repair());
   /** Что экран уже показал: сколько вышло плёнок и действовал ли закон. */
   private tapes: number;
   private lawOn: boolean;
@@ -157,9 +162,9 @@ export class App {
     }, h('span', { class: 'panel__arrow' }), this.tabCount);
     this.panel = h('aside', { class: 'panel' }, this.tab, this.shop.el);
     this.menu = new Menu(() => this.restart(newGame()), () => this.desk.sources(), () => this.desk.medals());
-    this.stage.buffs.append(this.rush, ...this.timed.map(({ el }) => el), this.sale, this.still, this.shame);
+    this.stage.buffs.append(this.rush, this.fresh, ...this.timed.map(({ el }) => el), this.sale, this.still, this.shame);
     this.stage.side.append(this.desk.tray);
-    this.stage.add(this.flyer.el, this.desk.levers, this.toast.el);
+    this.stage.add(this.wrench.el, this.flyer.el, this.desk.levers, this.toast.el);
     root.append(this.stage.el, this.hud.el, this.menu.el, this.panel, this.bonus.el, this.desk.paper.el, this.field.el, this.milestone.el, this.fx.el, this.curtain.el);
 
     this.listen();
@@ -214,7 +219,9 @@ export class App {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
       if (digit) this.digit(Number(digit[1]), e.shiftKey);
-      else if ((e.code === 'KeyQ' || e.code === 'KeyE') && !this.paused && !this.curtain.active) this.toast.press(e.code === 'KeyQ' ? 1 : 2);
+      else if (this.paused || this.curtain.active) return;
+      else if (e.code === 'KeyQ' || e.code === 'KeyE') this.toast.press(e.code === 'KeyQ' ? 1 : 2);
+      else if (e.code === 'KeyR') this.repair();
     });
     addEventListener('keyup', (e) => {
       if (e.code !== 'Space') return;
@@ -432,6 +439,21 @@ export class App {
     this.hints();
   }
 
+  private repair(): void {
+    const { state, stage } = this;
+    if (this.paused || this.curtain.active || !wearStage(sceneAt(state, state.view))) return;
+    if (!repair(state, state.view)) { this.wrench.refuse(); return; }
+    play('repair');
+    this.toast.forget('tool_wrench');
+    const box = stage.gauge.el.getBoundingClientRect();
+    this.fx.burst(box.left + box.width / 2, box.top + box.height * 0.45, 30, SPARKS, 1.2);
+    stage.gauge.jolt();
+    stage.announce(T.repaired(B.REPAIR.mult));
+    this.say(sceneText(state.view).repair.said, 'buy');
+    this.save();
+    this.update();
+  }
+
   private offerBonus(): void {
     const { state, bonus } = this;
     if (this.paused || this.curtain.active || this.heading >= 0 || document.querySelector('.away')) return;
@@ -466,8 +488,11 @@ export class App {
   private takeBonus(id: BonusId, el: HTMLElement): void {
     const { state } = this;
     const box = el.getBoundingClientRect();
+    const scene = sceneAt(state, state.view);
+    const stage = wearStage(scene);
     if (!takeBonus(state, state.view, id)) return;
     play('shift');
+    if (wearStage(scene) > stage) this.broke();
     this.fx.burst(box.left + box.width / 2, box.top + box.height / 2, 22, SPARKS, 1);
     this.wasPending = pendingBonuses(state, state.view);
     // Заполнено несколько шкал подряд: окно остаётся, меняются только карточки.
@@ -480,6 +505,14 @@ export class App {
       this.offerAt = performance.now() + 700;
     }
     this.update();
+  }
+
+  /** Прибор сломался сильнее. Кто ещё ни разу не чинил, тому на последней стадии сказано, что делать. */
+  private broke(): void {
+    const { state } = this;
+    play('crack');
+    if (worn(state, state.view) === 1 || state.scenes.some(({ repairs }) => repairs)) return;
+    this.toast.note('tool_wrench', T.wornOut, T.wornOutText(percent(B.WEAR.loss)));
   }
 
   /* ---------- сцены ---------- */
@@ -857,6 +890,9 @@ export class App {
     this.rush.hidden = scene.rush <= 0;
     if (scene.rush > 0) setText(this.rushLeft, `×${B.BONUS_RUSH_MULT} · ${Math.ceil(scene.rush)} с`);
     this.stage.open(scene.rush > 0);
+    this.fresh.hidden = scene.fresh <= 0;
+    if (scene.fresh > 0) setText(this.freshLeft, `×${B.REPAIR.mult} · ${Math.ceil(scene.fresh)} с`);
+    this.wrench.update(state);
     for (const { id, mult, el, value, left } of this.timed) {
       const seconds = state.timers[id];
       el.hidden = seconds <= 0;
@@ -983,6 +1019,13 @@ export class App {
     const { events, quiz, cases, levers } = this.state;
     events.next = events.flyIn = quiz.next = cases.nextTape = levers.pauseIn = 0;
     if (!cases.petty) cases.nextPetty = 0;
+  }
+
+  /** Для панели ?dev: прибор стареет сразу на стадию. */
+  debugBreak(): void {
+    for (let i = 0; i < B.WEAR.every; i++) age(this.state, this.state.view);
+    this.broke();
+    this.update();
   }
 
   /** Для панели ?dev и проверок. */

@@ -9,15 +9,16 @@ import { QUESTIONS } from '../src/data/quotes.ts';
 import { isFolder, SCENES } from '../src/data/scenes.ts';
 import { bonusName, EVENT_TEXTS, isPromise, NEWS, REGION_TEXTS, SCENE_TEXTS, UNITS } from '../src/data/texts.ts';
 import {
-  buy, buyMany, click, makeOffer, offline, openingSummary, openNext, reveal, takeBonus, takeStep, tick,
+  age, buy, buyMany, canRepair, click, makeOffer, offline, openingSummary, openNext, repair, reveal, takeBonus, takeStep, tick,
 } from '../src/game/actions.ts';
 import {
   answerHimprom, answerPetty, callMontage, canPassLaw, canPause, giveToNabu, hidnistShare, passLaw, pullPause, repealLaw,
   waitingTape,
 } from '../src/game/cases.ts';
 import {
-  autoIncome, autoRate, bonusSize, bulk, canOpenNext, canReachGoal, FOLDER_SCENE, foldersEat, force, goalCost, hidnistRate,
-  isMap, legacyLevels, maxLevel, needle, nextNeed, pendingBonuses, price, scaleRange, scaleTop, soften, unit,
+  autoIncome, autoRate, bonusSize, bulk, canOpenNext, canReachGoal, clickForce, FOLDER_SCENE, foldersEat, force, goalCost,
+  hidnistRate, isMap, legacyLevels, maxLevel, needle, nextNeed, nezlamnistRate, pendingBonuses, price, scaleRange, scaleTop,
+  soften, totalAuto, unit, wearStage, worn,
 } from '../src/game/economy.ts';
 import {
   answerEvent, answerQuiz, pickQuestion, possibleEvents, quizWaits, startEvent, tickEvents,
@@ -163,7 +164,7 @@ test('бонусы: сначала по 2, потом по 3, без повто�
       assert.equal(new Set(options).size, options.length);
       assert.ok(options.some((id) => keep.includes(id)));
       assert.ok(options.some((id) => !keep.includes(id)));
-      if (i === 0) assert.ok(!options.includes('nezlamnist'));
+      assert.ok(!options.includes('nezlamnist'), 'пунктов ещё нет, ускорять нечего');
       assert.ok(!options.includes('hidnist') && !options.includes('record'), 'до телемарафона про гідність молчат');
       if (!s.scenes[i]!.levels.auto) assert.ok(!options.includes('quote'));
       takeBonus(s, i, options[0]!);
@@ -214,13 +215,12 @@ test('чем дальше герой, тем бонусы немного бол�
     assert.ok(takeBonus(s, i, id));
     return { s, scene: s.scenes[i]!, was };
   };
-  for (const size of [B.BONUS_QUOTE, B.BONUS_RUSH_SECONDS, B.BONUS_SALE_BUYS, B.BONUS_TRANCHE_SHARE, B.BONUS_NEZLAMNIST_SHARE, B.BONUS_HIDNIST_SHARE, B.BONUS_RECORD]) {
+  for (const size of [B.BONUS_QUOTE, B.BONUS_RUSH_SECONDS, B.BONUS_SALE_BUYS, B.BONUS_TRANCHE_SHARE, B.BONUS_RECORD]) {
     for (const i of ALL.slice(1)) assert.ok(bonusSize(size, i) > bonusSize(size, i - 1));
   }
   const all = [P, A, Z];
-  assert.deepEqual(all.map((i) => take(i, 'rush').scene.rush), [25, 30, 35]);
-  assert.deepEqual(all.map((i) => take(i, 'sale').scene.sale), [4, 5, 6]);
-  assert.deepEqual(all.map((i) => take(i, 'nezlamnist').s.nezlamnist), [8, 10, 12]);
+  assert.deepEqual(all.map((i) => take(i, 'rush').scene.rush), [25, 35, 45]);
+  assert.deepEqual(all.map((i) => take(i, 'sale').scene.sale), [4, 6, 8]);
   all.forEach((i) => {
     const quote = take(i, 'quote');
     close(autoRate(quote.s, i) / quote.was.rate, 1.12 + 0.03 * i);
@@ -229,6 +229,176 @@ test('чем дальше герой, тем бонусы немного бол�
     const more = take(i, 'more');
     close(force(more.s, i) / more.was.force, B.SHIFT_MULT * 1.1);
   });
+});
+
+test('бонус очков навсегда: эти очки прибывают быстрее у всех, а сильнее только тот, кто его взял', () => {
+  const s = upTo(K);
+  s.scenes[Z]!.levels.point = 10;
+  s.scenes[M]!.levels = { volunteer: 10, auto: 5 };
+  s.scenes[K]!.levels = { auto: 5 };
+  s.scenes[K]!.earned = scaleTop(9, K) * unit(K);
+  const take = (id: BonusId) => {
+    assert.ok(makeOffer(s, K, Math.random));
+    s.scenes[K]!.offer!.options = [id];
+    assert.ok(takeBonus(s, K, id));
+  };
+  // Сдвиг шкалы и сам прибавляет клику. Каналы и бусы едят не долю, а сколько ели.
+  const now = () => ({ points: nezlamnistRate(s), brings: hidnistRate(s) + 5 * B.BUS_EATS, rate: autoRate(s, K), force: force(s, K) / B.SHIFT_MULT ** s.scenes[K]!.shifts, other: autoIncome(s, M), nezlamnist: s.nezlamnist, hidnist: s.hidnist });
+  const was = now();
+  take('nezlamnist');
+  const one = now();
+  close(one.points / was.points, 1.05);
+  close(one.rate / was.rate, 1.12);
+  assert.deepEqual([one.brings, one.force, one.other, one.nezlamnist], [was.brings, was.force, was.other, was.nezlamnist], 'разом очков не дают');
+  take('hidnist');
+  const two = now();
+  close(two.brings / was.brings, 1.05);
+  close(two.force / was.force, 1.12);
+  assert.deepEqual([two.points, two.rate, two.other, two.hidnist], [one.points, one.rate, was.other, was.hidnist]);
+  // Второй такой же складывается с первым, а не умножается на него.
+  take('hidnist');
+  close(now().brings / was.brings, 1.1);
+  close(now().force / was.force, 1.24);
+});
+
+test('бонус очков предлагают, только когда есть что ускорять и куда копить', () => {
+  const offered = (s: GameState, i: number) => {
+    const all = new Set<BonusId>();
+    s.offersTaken = 10;
+    s.scenes[i]!.earned = scaleTop(9, i) * unit(i);
+    for (let run = 0; run < 300; run++) { makeOffer(s, i, Math.random); s.scenes[i]!.offer!.options.forEach((id) => all.add(id)); s.scenes[i]!.offer = null; }
+    return (['nezlamnist', 'hidnist'] as const).filter((id) => all.has(id));
+  };
+  const s = upTo(M);
+  assert.deepEqual(offered(s, M), []);
+  s.scenes[Z]!.levels.point = 1;
+  assert.deepEqual(offered(s, M), ['nezlamnist']);
+  s.scenes[M]!.levels.volunteer = 1;
+  assert.deepEqual(offered(s, M), ['nezlamnist', 'hidnist']);
+  assert.deepEqual(offered(s, Z), ['nezlamnist'], 'до телемарафона про гідність молчат');
+  const last = upTo(D);
+  last.scenes[Z]!.levels.point = last.scenes[M]!.levels.volunteer = 1;
+  last.regions = B.REGIONS.length;
+  assert.deepEqual(offered(last, D), [], 'карта пройдена, копить не на что');
+});
+
+/* ---------- износ и ремонт ---------- */
+
+/** Прибор героя i доведён до этой стадии. */
+const wearOut = (s: GameState, i: number, stage: number) => { while (wearStage(s.scenes[i]!) < stage) age(s, i); };
+
+test('прибор стареет: каждые два сдвига хуже, стадий три', () => {
+  const s = third();
+  s.scenes[Z]!.levels = { auto: 3 };
+  s.scenes[Z]!.earned = scaleTop(9, Z) * unit(Z);
+  const stages = Array.from({ length: 9 }, () => {
+    assert.ok(makeOffer(s, Z, Math.random));
+    assert.ok(takeBonus(s, Z, s.scenes[Z]!.offer!.options[0]!));
+    return wearStage(s.scenes[Z]!);
+  });
+  assert.deepEqual(stages, [0, 1, 1, 2, 2, 3, 3, 3, 3]);
+  assert.deepEqual([wearStage(s.scenes[P]!), wearStage(s.scenes[A]!)], [0, 0], 'у каждого героя свой прибор');
+  assert.equal(B.REPAIR.seconds.length, 3);
+});
+
+test('прибор ледве дише: клик и автофарм слабее на 30%, но только у нынешнего героя', () => {
+  const s = third();
+  for (const i of [P, A, Z]) s.scenes[i]!.levels.auto = 5;
+  const now = () => [P, A, Z].map((i) => [clickForce(s, i), autoIncome(s, i)] as const);
+  const whole = now();
+  for (const i of [P, A, Z]) wearOut(s, i, 2);
+  assert.deepEqual(now(), whole, 'первые две стадии только на вид');
+  for (const i of [P, A, Z]) wearOut(s, i, 3);
+  now().forEach(([click, auto], i) => {
+    close(click / whole[i]![0], i === Z ? 0.7 : 1);
+    close(auto / whole[i]![1], i === Z ? 0.7 : 1);
+  });
+  // Перешёл дальше не починив — прошлый герой работает в полную силу, и завеса обещает именно это.
+  const { auto, oldClick, times } = openingSummary(s);
+  close(auto, whole[Z]![1]);
+  pay(s);
+  assert.ok(openNext(s));
+  close(autoIncome(s, Z), auto);
+  close((click(s, () => 1).gain * unit(M)) / (oldClick * unit(Z)), times);
+});
+
+test('ремонт: прибор как новый, на нём ещё одна заплатка, клики ×2 на 15 секунд', () => {
+  const s = third();
+  s.scenes[Z]!.levels = { auto: 5 };
+  s.minute = 600 * unit(Z);
+  const [one, auto] = [clickForce(s, Z), autoIncome(s, Z)];
+  assert.equal(repair(s, Z), false, 'целый прибор не чинят');
+  s.balance = 1e30;
+  assert.equal(repair(s, Z), false, 'и за деньги тоже');
+  wearOut(s, Z, 3);
+  const { fix } = s.scenes[Z]!;
+  close(fix, (600 / B.BONUS_TRANCHE_SECONDS) * unit(Z) * B.REPAIR.seconds[2]);
+  s.balance = fix - 1;
+  assert.deepEqual([canRepair(s, Z), repair(s, Z), s.scenes[Z]!.repairs], [false, false, 0], 'не хватает одной потуги');
+  s.balance = fix + 5;
+  assert.ok(canRepair(s, Z) && repair(s, Z));
+  close(s.balance, 5);
+  assert.deepEqual([wearStage(s.scenes[Z]!), s.scenes[Z]!.repairs, s.scenes[Z]!.fix], [0, 1, 0]);
+  close(clickForce(s, Z), one * B.REPAIR.mult);
+  close(autoIncome(s, Z), auto);
+  assert.equal(clickForce(s, A), force(s, A), 'у других клики прежние');
+  // Под попапом кликать нельзя, поэтому время стоит.
+  tick(s, 60, true);
+  close(clickForce(s, Z), one * B.REPAIR.mult);
+  tick(s, B.REPAIR.lasts - 0.1);
+  close(clickForce(s, Z), one * B.REPAIR.mult);
+  tick(s, 0.2);
+  close(clickForce(s, Z), one);
+  // Следующая поломка считается заново.
+  age(s, Z);
+  assert.equal(wearStage(s.scenes[Z]!), 0);
+  age(s, Z);
+  assert.equal(wearStage(s.scenes[Z]!), 1);
+});
+
+test('цена ремонта: доход за 5, 15 и 45 секунд, держится до следующей поломки и нулевой не бывает', () => {
+  const s = third();
+  const { scenes: [, , zelensky] } = s as GameState & { scenes: [GameState['scenes'][0], GameState['scenes'][0], GameState['scenes'][0]] };
+  zelensky.levels = { auto: 20 };
+  const seen: number[] = [];
+  for (const stage of [1, 2, 3]) {
+    s.minute = 0;
+    wearOut(s, Z, stage);
+    close(zelensky.fix, totalAuto(s) * B.REPAIR.seconds[stage - 1]!);
+    seen.push(zelensky.fix);
+    s.minute = 1e20;
+    age(s, Z);
+    if (stage < 3) assert.equal(wearStage(zelensky), stage);
+    assert.equal(zelensky.fix, seen.at(-1), 'пока не сломалось сильнее, цена не прыгает');
+    s.minute = 0;
+  }
+  assert.ok(seen[0]! < seen[1]! && seen[1]! < seen[2]!);
+  // Автофарма нет, вернулся после паузы: меньше клика в секунду не возьмут.
+  const bare = newGame();
+  wearOut(bare, P, 1);
+  assert.equal(bare.scenes[P]!.fix, B.REPAIR.seconds[0]);
+});
+
+test('игра была закрыта: свежий ремонт прошёл, износ и заплатки остались', () => {
+  const s = third();
+  s.balance = 1e30;
+  wearOut(s, Z, 1);
+  assert.ok(repair(s, Z));
+  wearOut(s, Z, 2);
+  offline(s, 3600);
+  const { wear, repairs, fresh, fix } = s.scenes[Z]!;
+  assert.deepEqual([wear, repairs, fresh], [4, 1, 0]);
+  assert.ok(fix > 0);
+  assert.deepEqual(deserialize(serialize(s, 0), 0)!.state, s);
+});
+
+test('каждый чинит прибор по-своему', () => {
+  const all = SCENE_TEXTS.map(({ repair: { name, said } }) => [name, said]);
+  assert.equal(new Set(all.flat()).size, SCENES.length * 2);
+  for (const [name, said] of all) {
+    assert.ok(name!.length <= 24, `«${name}» не влезет на кнопку`);
+    assert.ok(said!.length <= 60, said);
+  }
 });
 
 test('у каждой записи есть слова, и у каждых слов запись', () => {
@@ -572,6 +742,21 @@ test('сохранение до «одного окна на несколько 
   assert.deepEqual([back.hinted, back.scenes.map(({ offers }) => offers)], [false, [0, 0, 0]]);
 });
 
+test('сохранение до ремонта: прибор целый, заплаток нет, взятое раньше на месте', () => {
+  const now = upTo(K);
+  now.scenes[K]!.shifts = 9;
+  now.scenes[K]!.more = 3;
+  const old = { ...now, scenes: now.scenes.map(({ nezlamnist, hidnist, wear, repairs, fix, fresh, ...scene }) => scene) };
+  const { state: s } = deserialize(JSON.stringify({ savedAt: 0, state: old }), 0)!;
+  assert.deepEqual(s, now);
+  assert.deepEqual([wearStage(s.scenes[K]!), worn(s, K), s.scenes[K]!.shifts], [0, 1, 9]);
+  // Окно с бонусом очков было открыто ещё по старым правилам: карточка срабатывает по новым.
+  s.scenes[Z]!.levels.point = 4;
+  s.scenes[K]!.offer = { options: ['nezlamnist'], tranche: 0 };
+  assert.ok(takeBonus(s, K, 'nezlamnist'));
+  close(nezlamnistRate(s), 4 * B.POINT_NEZLAMNIST_PER_SEC * 1.05);
+});
+
 test('битое сохранение не роняет игру', () => {
   for (const bad of [null, '', '{', '[]', '{}', 'null', '{"state":{"version":99}}', '{"state":{"version":1,"scenes":[]}}']) {
     assert.equal(deserialize(bad, 0), null);
@@ -640,10 +825,11 @@ test('папки: сила растёт только у Міндіча, гідн
   assert.equal(foldersEat(s), 0);
   assert.ok(buy(s, N, row(N, 'midas')) && buy(s, N, row(N, 'dynasty')) && buy(s, N, row(N, 'carthage')));
   const { midas, dynasty, carthage } = B.FOLDERS;
+  const brings = 200 * B.VOLUNTEER_HIDNIST_PER_SEC;
   // Каждый купленный уровень ещё и прибавляет всем остальным 1% спадку.
   close(force(s, N) / mine, midas.mult * dynasty.mult * carthage.mult);
   assert.ok(force(s, W) / other < 1.03);
-  close(foldersEat(s), midas.eats + dynasty.eats + carthage.eats);
+  close(foldersEat(s), brings * 3 * B.FOLDER_EATS);
   close(hidnistRate(s), rate - foldersEat(s));
   assert.deepEqual(s.cases.items.map(({ kind, status }) => `${kind} ${status}`), ['midas quiet', 'dynasty quiet', 'carthage quiet']);
   for (const kind of ['midas', 'dynasty', 'carthage'] as const) {
@@ -652,16 +838,25 @@ test('папки: сила растёт только у Міндіча, гідн
   }
 });
 
-test('предохранитель: папки не съедают больше 40% того, что приносят волонтеры', () => {
-  const s = atMindich(20);
-  s.scenes[K]!.levels = {};
-  for (const kind of ['midas', 'dynasty', 'carthage'] as const) while (buy(s, N, row(N, kind)));
-  for (const item of s.cases.items) item.status = 'montage';
-  const brings = 20 * B.VOLUNTEER_HIDNIST_PER_SEC;
-  close(foldersEat(s), brings * B.FOLDERS_CAP);
-  close(hidnistRate(s), brings * (1 - B.FOLDERS_CAP));
-  s.scenes[M]!.levels = {};
-  assert.equal(foldersEat(s), 0, 'нет волонтеров — нечего и есть');
+test('папки едят долю: сколько волонтеров ни найми, даром они не станут, но и половины не съедят', () => {
+  for (const volunteers of [20, 2000]) {
+    const s = atMindich(volunteers);
+    s.scenes[K]!.levels = {};
+    for (const kind of ['midas', 'dynasty', 'carthage'] as const) while (buy(s, N, row(N, kind)));
+    s.cases.items.push({ kind: 'himprom', status: 'quiet' });
+    const brings = volunteers * B.VOLUNTEER_HIDNIST_PER_SEC;
+    assert.equal(s.cases.items.length, 12);
+    close(foldersEat(s), brings * 12 * B.FOLDER_EATS);
+    for (const item of s.cases.items) item.status = 'montage';
+    close(foldersEat(s), brings * 12 * B.FOLDER_EATS * B.MONTAGE_EATS);
+    assert.ok(foldersEat(s) < brings / 2);
+    close(hidnistRate(s), brings - foldersEat(s));
+    // Бонус гідності ускоряет волонтеров, и папки забирают ту же долю.
+    s.scenes[M]!.hidnist = 2;
+    close(foldersEat(s), brings * 1.1 * 12 * B.FOLDER_EATS * B.MONTAGE_EATS);
+    s.scenes[M]!.levels = {};
+    assert.equal(foldersEat(s), 0, 'нет волонтеров — нечего и есть');
+  }
 });
 
 test('плёнки: первая через 4 минуты, дальше раз в 2,5, в том порядке, в каком брали папки', () => {
