@@ -1,9 +1,11 @@
 // Формулы из раздела 6 плана. Только чтение состояния, никаких изменений.
 import * as B from '../data/balance.ts';
 import { isFolder, SCENES, type Cost, type RowDef } from '../data/scenes.ts';
-import { lastScene, level, sceneAt, sceneDef, type GameState } from './state.ts';
+import { lastScene, level, sceneAt, sceneDef, type GameState, type SceneState } from './state.ts';
 
 export type Points = 'nezlamnist' | 'hidnist';
+/** Какая строка прокачки приносит эти очки. */
+const MAKERS = { nezlamnist: 'point', hidnist: 'volunteer' } as const;
 
 /** Сколько потуг в единице сцены. */
 export const unit = (index: number) => B.UNIT_STEP ** index;
@@ -50,9 +52,23 @@ export function boost({ timers }: GameState): number {
     * (timers.pause > 0 ? B.PAUSE.mult : 1);
 }
 
+/** Сколько куплено того, что приносит эти очки: пунктов или волонтеров. */
+export const makers = (state: GameState, points: Points) =>
+  state.scenes.reduce((sum, scene) => sum + level(scene, MAKERS[points]), 0);
+
+/** Во сколько раз быстрее эти очки прибывают: каждый взятый бонус навсегда, чей бы он ни был. */
+export const pointsBoost = (state: GameState, points: Points) =>
+  1 + B.BONUS_POINTS.rate * state.scenes.reduce((sum, scene) => sum + scene[points], 0);
+
 /** Незламність смягчает потери: доля, которая остаётся от удара. */
-export const soften = (state: GameState) =>
-  1 / (1 + B.SOFTEN_PER_POINT * state.scenes.reduce((sum, scene) => sum + level(scene, 'point'), 0));
+export const soften = (state: GameState) => 1 / (1 + B.SOFTEN_PER_POINT * makers(state, 'nezlamnist'));
+
+/** Насколько побит прибор: 0 — целый, 3 — ледве дише. */
+export const wearStage = (scene: SceneState) => Math.min(B.REPAIR.seconds.length, Math.floor(scene.wear / B.WEAR.every));
+
+/** Разбитый прибор тянет вниз только нынешнего героя: прошлых чинить не заставляем. */
+export const worn = (state: GameState, index: number) =>
+  isLast(state, index) && wearStage(sceneAt(state, index)) === B.REPAIR.seconds.length ? 1 - B.WEAR.loss : 1;
 
 /** Сила сцены: сколько единиц сцены даёт один обычный клик. */
 export function force(state: GameState, index: number): number {
@@ -60,7 +76,7 @@ export function force(state: GameState, index: number): number {
   return (1 + level(scene, 'click'))
     * B.DASH_MULT ** level(scene, 'dash')
     * B.SHIFT_MULT ** scene.shifts
-    * (1 + B.BONUS_MORE * scene.more + bonusSize(B.BONUS_RECORD, index) * scene.record)
+    * (1 + B.BONUS_MORE * scene.more + bonusSize(B.BONUS_RECORD, index) * scene.record + B.BONUS_POINTS.side * scene.hidnist)
     * (1 + B.LEGACY_PER_LEVEL * legacyLevels(state, index))
     * (isMap(index) ? B.REGION_MULT ** (state.regions + state.step / B.STEPS.length) : 1)
     * (1 + B.MEDAL_MULT * state.medals.length)
@@ -70,9 +86,14 @@ export function force(state: GameState, index: number): number {
     * (state.shame && sceneDef(index).needsHidnist ? B.SHAME_SHARE : 1);
 }
 
-/** Сила клика рукой, с учётом бонуса «клики ×3 на время» и того, что поймали на лету. */
-export const clickForce = (state: GameState, index: number) =>
-  force(state, index) * (sceneAt(state, index).rush > 0 ? B.BONUS_RUSH_MULT : 1) * (state.timers.caught > 0 ? B.CATCH.mult : 1);
+/** Сила клика рукой, с учётом того, что на время: бонуса «клики ×3», свежего ремонта и пойманного на лету. */
+export function clickForce(state: GameState, index: number): number {
+  const { rush, fresh } = sceneAt(state, index);
+  return force(state, index) * worn(state, index)
+    * (rush > 0 ? B.BONUS_RUSH_MULT : 1)
+    * (fresh > 0 ? B.REPAIR.mult : 1)
+    * (state.timers.caught > 0 ? B.CATCH.mult : 1);
+}
 
 export const critChance = (state: GameState, index: number) =>
   B.CRIT_CHANCE_PER_LEVEL * level(sceneAt(state, index), 'crit');
@@ -84,7 +105,8 @@ export function autoRate(state: GameState, index: number): number {
   // Партнёры на закон отвечают просто: транши стоят.
   if (lvl === 0 || (state.levers.law > 0 && index === PARTNERS)) return 0;
   return (B.AUTO_RATE_BASE + B.AUTO_RATE_PER_LEVEL * lvl)
-    * (1 + bonusSize(B.BONUS_QUOTE, index) * scene.quote)
+    * (1 + bonusSize(B.BONUS_QUOTE, index) * scene.quote + B.BONUS_POINTS.side * scene.nezlamnist)
+    * worn(state, index)
     * visitMult(state, index)
     * (state.timers.blackout > 0 ? 1 - B.BLACKOUT.loss * soften(state) : 1);
 }
@@ -108,12 +130,11 @@ export function appetite(state: GameState, index: number, row: RowDef): number {
 }
 
 const volunteers = (state: GameState) =>
-  state.scenes.reduce((sum, scene) => sum + level(scene, 'volunteer') * B.VOLUNTEER_HIDNIST_PER_SEC, 0);
+  makers(state, 'hidnist') * B.VOLUNTEER_HIDNIST_PER_SEC * pointsBoost(state, 'hidnist');
 
-/** Сколько гідності в секунду уносят папки: «монтаж» ест вдвое, но все вместе не больше предохранителя. */
-export const foldersEat = (state: GameState) => Math.min(
-  B.FOLDERS_CAP * volunteers(state),
-  heldCases(state).reduce((sum, { kind, status }) => sum + B.FOLDERS[kind].eats * (status === 'montage' ? B.MONTAGE_EATS : 1), 0));
+/** Сколько гідності в секунду уносят папки: каждая свою долю, «монтаж» — двойную. */
+export const foldersEat = (state: GameState) => volunteers(state) * B.FOLDER_EATS
+  * heldCases(state).reduce((sum, { status }) => sum + (status === 'montage' ? B.MONTAGE_EATS : 1), 0);
 
 /** Гідність в секунду: волонтеры приносят, каналы, бусы, папки и картонки едят. Может быть меньше нуля.
  *  Пока Конституція на паузі, она стоит на месте. */
@@ -127,11 +148,11 @@ export function hidnistRate(state: GameState): number {
 }
 
 export const nezlamnistRate = (state: GameState) =>
-  state.scenes.reduce((sum, scene) => sum + level(scene, 'point') * B.POINT_NEZLAMNIST_PER_SEC, 0);
+  makers(state, 'nezlamnist') * B.POINT_NEZLAMNIST_PER_SEC * pointsBoost(state, 'nezlamnist');
 
 /** Какая сцена приносит эти очки. */
 export const sourceOf = (points: Points) =>
-  SCENES.findIndex(({ rows }) => rows.some((row) => row.kind === (points === 'hidnist' ? 'volunteer' : 'point')));
+  SCENES.findIndex(({ rows }) => rows.some((row) => row.kind === MAKERS[points]));
 
 /** Очки появляются на экране вместе с ней. */
 export const pointsOpen = (state: GameState, points: Points) => state.scenes.length > sourceOf(points);

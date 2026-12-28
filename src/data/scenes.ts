@@ -17,7 +17,7 @@ export interface RowDef {
   icon: string;
   /** Либо база и рост, либо готовый список цен по уровням. */
   price: { base: number; growth: number; max?: number } | { list: number[] };
-  /** Сколько гідності в секунду съедает каждый уровень. */
+  /** Сколько гідності в секунду съедает каждый уровень. Папки едят долю, а не число, и считаются отдельно. */
   eats?: number;
 }
 
@@ -60,8 +60,7 @@ export interface SceneDef {
 export const portrait = (scene: SceneDef) => scene.portrait ?? `${scene.hero}_idle`;
 
 function folder(kind: Folder): RowDef {
-  const { price, eats } = B.FOLDERS[kind];
-  return { kind, icon: `case_${kind}`, price, eats };
+  return { kind, icon: `case_${kind}`, price: B.FOLDERS[kind].price };
 }
 
 const guest = (icon: string): RowDef => ({ kind: 'guest', icon, price: { list: [B.GUEST_PRICE] } });

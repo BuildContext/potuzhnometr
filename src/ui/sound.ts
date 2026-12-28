@@ -140,6 +140,17 @@ export const SOUNDS = {
     for (let i = 0; i < 6; i++) hiss(c, d, i * 0.045, 0.035, 0.32, 1500 + i * 260, 4);
     tone(c, d, { freq: 330, to: 660, at: 0.05, len: 0.28, gain: 0.2, type: 'triangle' });
   },
+  /** Стекло треснуло. Чуть позже щелчка шкалы, иначе сольётся с ним. */
+  crack(c: BaseAudioContext, d: AudioNode) {
+    hiss(c, d, 0.26, 0.05, 0.5, 5200, 1.5);
+    [3100, 4300, 2500, 5200].forEach((freq, i) => tone(c, d, { freq, to: freq * 0.96, at: 0.27 + i * 0.035, len: 0.1 + i * 0.03, gain: 0.1 }));
+  },
+  /** Трещотка ключа и звонок: готово. */
+  repair(c: BaseAudioContext, d: AudioNode) {
+    for (let i = 0; i < 7; i++) hiss(c, d, i * 0.05, 0.022, 0.42, 2500 + (i % 2) * 800, 5);
+    tone(c, d, { freq: 1318, at: 0.38, len: 0.5, gain: 0.2, type: 'triangle' });
+    tone(c, d, { freq: 1976, at: 0.38, len: 0.38, gain: 0.1 });
+  },
   flap(c: BaseAudioContext, d: AudioNode) {
     hiss(c, d, 0, 0.025, 0.12, 1900, 3);
   },

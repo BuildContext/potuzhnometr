@@ -57,17 +57,18 @@ export const GUEST_MULT = 1.5;
 /** Папки Міндіча вместо «Ривка». Сила растёт, гідність утекает, и у каждого уровня потом своя плёнка. */
 export const FOLDERS = {
   /** «Мідас»: шлагбаум. */
-  midas: { price: { base: 300, growth: 4, max: 3 }, mult: 1.05, eats: 0.1 },
+  midas: { price: { base: 300, growth: 4, max: 3 }, mult: 1.05 },
   /** Кооператив «Династія»: Р1-Р4 и Р0. */
-  dynasty: { price: { base: 500, growth: 3, max: 5 }, mult: 1.25, eats: 0.2 },
+  dynasty: { price: { base: 500, growth: 3, max: 5 }, mult: 1.25 },
   /** «Карфаген»: дах для кол-центрів. */
-  carthage: { price: { base: 4000, growth: 2.5, max: 3 }, mult: 1.2, eats: 0.2 },
+  carthage: { price: { base: 4000, growth: 2.5, max: 3 }, mult: 1.2 },
   /** «Хімпром» не покупают: он приходит сам после третьего уровня даха. */
-  himprom: { mult: 1, eats: 0.1 },
+  himprom: { mult: 1 },
 } as const;
 export type FolderKind = keyof typeof FOLDERS;
-/** Предохранитель: все папки вместе едят не больше такой доли того, что приносят волонтеры. Без него тупик. */
-export const FOLDERS_CAP = 0.4;
+/** Каждая папка при деле уносит такую долю гідності, которую приносят волонтеры. Доля, а не число: иначе с новыми
+ *  волонтерами папки становятся почти бесплатными. Папок не больше 12, так что даже весь монтаж ест меньше половины. */
+export const FOLDER_EATS = 0.02;
 /** «Це монтаж»: папка остаётся, но ест вдвое больше. */
 export const MONTAGE_EATS = 2;
 /** Первая плёнка через 4 минуты после первой папки, дальше по одной раз в 2,5 минуты. */
@@ -128,9 +129,9 @@ export const SHIFT_MULT = 1.1;
 export const BONUS_MORE = 0.1;
 /** К автофарму: 12, 15, 18%… */
 export const BONUS_QUOTE = { base: 0.12, step: 0.03 };
-/** Доля от ближайшей цели, которой нужны эти очки. У Зеленского 15% незламності, у марафону 15% гідності. */
-export const BONUS_NEZLAMNIST_SHARE = { base: 0.1, step: 0.025 };
-export const BONUS_HIDNIST_SHARE = { base: 0.075, step: 0.025 };
+/** Бонус очков, навсегда. rate — насколько быстрее эти очки прибывают у всех героев вместе, side — что ещё получает этот герой:
+ *  с незламністю автофарм, с гідністю силу клика. Разовая прибавка была невыгодной: брать её всегда выходило дольше. */
+export const BONUS_POINTS = { rate: 0.05, side: 0.12 };
 /** Рекорд любой ценой: к силе клика 25% у марафону и дальше больше, а накопленной гідності меньше на 10%. */
 export const BONUS_RECORD = { base: 0.19, step: 0.02 };
 export const BONUS_RECORD_COST = 0.1;
@@ -140,35 +141,41 @@ export const BONUS_RECORD_COST = 0.1;
 export const BONUS_TRANCHE_SECONDS = 60;
 export const BONUS_TRANCHE_SHARE = { base: 0.9, step: 0.1 };
 export const BONUS_RUSH_MULT = 3;
-/** 25, 30, 35 с… В плане 60. С ними бот открывает Зеленского раньше 4 минут. */
-export const BONUS_RUSH_SECONDS = { base: 25, step: 5 };
-/** 4, 5, 6 покупок… */
-export const BONUS_SALE_BUYS = { base: 4, step: 1 };
+/** 25, 35, 45 с… Временные бонусы растут быстрее прежнего: рядом с бонусом очков, который теперь навсегда, их не брал бы никто. */
+export const BONUS_RUSH_SECONDS = { base: 25, step: 10 };
+/** 4, 6, 8 покупок… */
+export const BONUS_SALE_BUYS = { base: 4, step: 2 };
 export const BONUS_SALE_OFF = 0.2;
 /** Первые два попапа за игру — по 2 варианта, дальше по 3. */
 export const SMALL_OFFERS = 2;
+
+/** Прибор стареет: каждые every сдвигов шкалы после ремонта — новая стадия, их три. На последней он ледве дише:
+ *  клик и автофарм нынешнего героя слабее на loss. */
+export const WEAR = { every: 2, loss: 0.3 } as const;
+/** Ремонт. seconds — цена по стадиям, в секундах дохода. После него клики в mult раз сильнее, но недолго. */
+export const REPAIR = { seconds: [5, 15, 45], mult: 2, lasts: 15 } as const;
 
 /** Сколько стоит открыть сцену. price — в единицах прошлой сцены, забирает весь баланс.
  *  Незламність и гідність нужны, но не тратятся. */
 export const OPEN = {
   arestovych: { price: 1500 },
-  zelensky: { price: 50_000 },
-  marathon: { price: 500_000 },
-  tck: { price: 2_500_000, nezlamnist: 80 },
-  partners: { price: 9_000_000, nezlamnist: 300, hidnist: 200 },
-  mindich: { price: 25_000_000, nezlamnist: 800, hidnist: 800 },
-  border: { price: 8_000_000, nezlamnist: 1500, hidnist: 1500 },
+  zelensky: { price: 75_000 },
+  marathon: { price: 750_000 },
+  tck: { price: 3_750_000, nezlamnist: 80 },
+  partners: { price: 13_500_000, nezlamnist: 300, hidnist: 200 },
+  mindich: { price: 37_500_000, nezlamnist: 800, hidnist: 800 },
+  border: { price: 12_000_000, nezlamnist: 1500, hidnist: 1500 },
 };
 
 /** Карта. Область стоит все три вида очков, и они тратятся. Гідності просят меньше: кто на каждую плёнку
  *  отвечал «це монтаж», иначе по полчаса ждал бы её одну. */
 export const REGIONS = [
-  { id: 'kharkiv', price: 375_000, nezlamnist: 500, hidnist: 500 },
-  { id: 'zaporizhzhia', price: 2_600_000, nezlamnist: 1700, hidnist: 1600 },
-  { id: 'kherson', price: 8_000_000, nezlamnist: 2900, hidnist: 2500 },
-  { id: 'donetsk', price: 18_000_000, nezlamnist: 4200, hidnist: 3400 },
-  { id: 'luhansk', price: 34_000_000, nezlamnist: 5400, hidnist: 4300 },
-  { id: 'crimea', price: 60_000_000, nezlamnist: 6500, hidnist: 5000 },
+  { id: 'kharkiv', price: 560_000, nezlamnist: 600, hidnist: 600 },
+  { id: 'zaporizhzhia', price: 3_900_000, nezlamnist: 2000, hidnist: 1900 },
+  { id: 'kherson', price: 12_000_000, nezlamnist: 3500, hidnist: 3000 },
+  { id: 'donetsk', price: 27_000_000, nezlamnist: 5000, hidnist: 4100 },
+  { id: 'luhansk', price: 51_000_000, nezlamnist: 6500, hidnist: 5200 },
+  { id: 'crimea', price: 90_000_000, nezlamnist: 7800, hidnist: 6000 },
 ] as const;
 export type RegionId = (typeof REGIONS)[number]['id'];
 /** Каждая область: во столько раз сильнее клик на карте. Прибавка делится на три шага поровну. */

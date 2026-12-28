@@ -6,7 +6,7 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import { isFolder, SCENES, type RowDef } from '../src/data/scenes.ts';
 import { FIELD, REGIONS, STEPS } from '../src/data/balance.ts';
 import { SCENE_TEXTS } from '../src/data/texts.ts';
-import { buy, catchIt, click, makeOffer, openNext, takeBonus, takeStep, tick } from '../src/game/actions.ts';
+import { buy, catchIt, click, makeOffer, openNext, repair, takeBonus, takeStep, tick } from '../src/game/actions.ts';
 import {
   answerHimprom, answerPetty, callMontage, canPassLaw, canPause, giveToNabu, passLaw, pullPause, waitingTape,
 } from '../src/game/cases.ts';
@@ -16,7 +16,7 @@ import { clearField, newField, sniff } from '../src/game/field.ts';
 import { MEDALS, newMedals } from '../src/game/medals.ts';
 import {
   autoIncome, canBuy, canOpenNext, canTakeStep, force, goalCost, hidnistRate, nextNeed, nezlamnistRate,
-  pendingBonuses, price, totalAuto, unit,
+  pendingBonuses, pointsBoost, price, totalAuto, unit, wearStage, worn,
 } from '../src/game/economy.ts';
 import { lastScene, level, newGame, sceneAt, type BonusId, type EndingId, type GameState } from '../src/game/state.ts';
 
@@ -54,14 +54,21 @@ interface Player {
   catches: number;
   /** Сколько мин находит на поле. 0 — просит Патрона сделать всё самому. */
   mines: number;
+  /** С какой стадии чинит прибор. Infinity — никогда. */
+  repairs: number;
 }
 
+const any: Choice = (options, random) => options[Math.floor(random() * options.length)]!;
 const first = (...order: BonusId[]): Choice => (options, random) =>
-  order.find((id) => options.includes(id)) ?? options[Math.floor(random() * options.length)]!;
+  order.find((id) => options.includes(id)) ?? any(options, random);
+const without = (...bad: BonusId[]): Choice => (options, random) => {
+  const good = options.filter((id) => !bad.includes(id));
+  return any(good.length ? good : options, random);
+};
 
 const HUMAN = {
   lookAround: 3, glance: 2.5, buyPause: 1.2, readPause: 3, idle: 0.12, smart: false, rounds: 90,
-  folders: 'nabu', greedy: false, levers: false, events: 'points', catches: 0.5, mines: 2,
+  folders: 'nabu', greedy: false, levers: false, events: 'points', catches: 0.5, mines: 2, repairs: 2,
 } as const;
 const USUAL = { ...HUMAN, cps: [4.5, 1.2] as [number, number] };
 const PLAYERS: Player[] = [
@@ -73,13 +80,20 @@ const PLAYERS: Player[] = [
   { ...USUAL, name: 'не возвращается', rounds: Infinity },
   { ...USUAL, name: 'берёт рекорды', choose: first('record', 'more', 'quote') },
   { ...USUAL, name: 'берёт сиюминутное', choose: first('rush', 'sale', 'tranche') },
+  { ...USUAL, name: 'берёт автофарм', choose: first('quote') },
+  { ...USUAL, name: 'берёт очки', choose: first('hidnist', 'nezlamnist') },
+  { ...USUAL, name: 'избегает очков', choose: without('hidnist', 'nezlamnist') },
+  // Ремонт выгоден всегда, но и без него дойти можно.
+  { ...USUAL, name: 'чинит сразу', repairs: 1 },
+  { ...USUAL, name: 'чинит, когда уже дымит', repairs: 3 },
+  { ...USUAL, name: 'не чинит', repairs: Infinity },
   // Папки, плёнки и рычаги: пройти можно любой дорогой.
   { ...USUAL, name: 'папок не трогает', folders: 'none' },
   { ...USUAL, name: 'всё монтаж', folders: 'montage', greedy: true, events: 'money' },
   { ...USUAL, name: 'всё монтаж и рычаги', folders: 'montage', greedy: true, levers: true, events: 'money' },
   { ...USUAL, name: 'на плёнки не отвечает', folders: 'ignore' },
   {
-    ...USUAL, name: 'худшие решения', rounds: Infinity, folders: 'montage', greedy: true, levers: true, events: 'miss', catches: 0, mines: 0,
+    ...USUAL, name: 'худшие решения', rounds: Infinity, folders: 'montage', greedy: true, levers: true, events: 'miss', catches: 0, mines: 0, repairs: Infinity,
     choose: first('record', 'rush', 'sale', 'tranche'),
   },
 ];
@@ -209,6 +223,8 @@ interface Run {
   blocked: number;
   shame: number;
   hours: number;
+  /** Сколько секунд прибор ледве дихав. */
+  broken: number;
 }
 
 /** Поле с минами: ходит наугад, пока не найдёт сколько умеет. */
@@ -221,8 +237,8 @@ function demine(state: GameState, player: Player, random: () => number): void {
 
 function play(player: Player, seed: number, state = newGame(), limit = 6 * 3600): Run {
   const random = seeded(seed);
-  const choose: Choice = player.choose ?? ((options, r) => options[Math.floor(r() * options.length)]!);
-  const run: Run = { state, ending: null, firstBonus: NaN, opened: [], regions: [], shifts: 0, gap: 0, quiet: 0, quietAt: '', blocked: 0, shame: 0, hours: 0 };
+  const choose = player.choose ?? any;
+  const run: Run = { state, ending: null, firstBonus: NaN, opened: [], regions: [], shifts: 0, gap: 0, quiet: 0, quietAt: '', blocked: 0, shame: 0, hours: 0, broken: 0 };
   let time = 0;
   let busy = player.lookAround;
   /** Попап открыт: кликать и покупать нельзя, автофарм идёт. */
@@ -247,6 +263,7 @@ function play(player: Player, seed: number, state = newGame(), limit = 6 * 3600)
     tick(state, dt, reading > 0);
     for (const { what } of tickEvents(state, dt, reading > 0, random)) if (what === 'fly' && random() < player.catches) catchIt(state);
     if (state.shame) run.shame += dt;
+    if (worn(state, lastScene(state)) < 1) run.broken += dt;
     if (reading > 0) { reading -= dt; continue; }
     const i = state.view;
     if (pendingBonuses(state, i) > 0 && Number.isNaN(run.firstBonus)) run.firstBonus = time;
@@ -262,6 +279,7 @@ function play(player: Player, seed: number, state = newGame(), limit = 6 * 3600)
     }
     if (time >= nextGlance) {
       nextGlance = time + player.glance;
+      if (wearStage(sceneAt(state, i)) >= player.repairs && repair(state, i)) { busy += player.buyPause; continue; }
       newMedals(state);
       const event = state.events.active?.id;
       if (event && player.events !== 'miss') answerEvent(state, player.events === 'money' || event === 'beaver', random);
@@ -339,6 +357,7 @@ function report(player: Player, games: number): string {
     `  ${SCENES.slice(1).map((_, i) => `${SCENE_TEXTS[i + 1]!.hero} ${line((r) => r.opened[i], clock)}`).join(' · ')}`,
     `  области: ${REGIONS.map((region, i) => `${region.id} ${line((r) => r.regions[i], clock)}`).join(' · ')}`,
     `  сдвигов шкалы ${line((r) => r.shifts, String)}, самая длинная пауза без попапа ${line((r) => r.gap, clock)}, без попапа и шага ${line((r) => r.quiet, clock)} [${often(runs.map((r) => r.quietAt))}], ждали только очков ${line((r) => r.blocked, clock)}, сорому ${line((r) => r.shame, clock)}, диктофон ${line((r) => r.hours, (h) => `${Math.round(h)} год`)}`,
+    `  ремонтов ${line((r) => r.state.scenes.reduce((sum, scene) => sum + scene.repairs, 0), String)}, прибор ледве дихав ${line((r) => r.broken, clock)}, прирост очков ${(['nezlamnist', 'hidnist'] as const).map((id) => line((r) => (pointsBoost(r.state, id) - 1) * 100, (n) => `+${Math.round(n)}%`)).join(' и ')}`,
     `  концовки: ${ENDINGS.map((id) => `${id} ${runs.filter(({ ending }) => ending === id).length}`).join(', ')} · медалей ${line((r) => r.state.medals.length, String)} из ${MEDALS.length} · круги ${again.map((season) => line(crimea, clock, season)).join(' · ')}`,
   ].join('\n');
 }

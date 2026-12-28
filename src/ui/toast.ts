@@ -29,6 +29,8 @@ export class Toast {
   private until = 0;
   /** Сообщения, которые пришли, пока на экране событие или прошлое сообщение. */
   private queue: [icon: string, title: string, text: string][] = [];
+  /** Картинка сообщения, которое сейчас на экране. */
+  private noted = '';
   private onAnswer: (yes: boolean, el: HTMLElement) => void;
 
   constructor(onAnswer: (yes: boolean, el: HTMLElement) => void) { this.onAnswer = onAnswer; }
@@ -65,8 +67,15 @@ export class Toast {
   note(icon: string, title: string, text: string): void {
     if (!this.el.hidden || this.showing) { this.queue.push([icon, title, text]); return; }
     this.build(icon, title, text, []);
+    this.noted = icon;
     this.el.dataset.event = 'note';
     this.until = performance.now() + NOTE_MS;
+  }
+
+  /** То, о чём просило сообщение с этой картинкой, уже сделано. */
+  forget(icon: string): void {
+    this.queue = this.queue.filter(([one]) => one !== icon);
+    if (this.noted === icon) this.hide();
   }
 
   private build(icon: string, title: string, text: string, choices: Choice[]): void {
@@ -94,6 +103,7 @@ export class Toast {
 
   hide(): void {
     this.showing = null;
+    this.noted = '';
     this.choices = [];
     this.el.hidden = true;
     const next = this.queue.shift();

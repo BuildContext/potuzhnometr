@@ -2,7 +2,7 @@
 import { arrowOf, artsOf, decorOf } from '../data/decor.ts';
 import { SCENES } from '../data/scenes.ts';
 import { CARDBOARD } from '../data/texts.ts';
-import { isMap } from '../game/economy.ts';
+import { isMap, wearStage } from '../game/economy.ts';
 import { sceneAt, type GameState } from '../game/state.ts';
 import { Arrow } from './arrow.ts';
 import { art, heroOf, lookOf } from './art.ts';
@@ -177,7 +177,8 @@ export class Stage {
     const moved = view !== this.furnished;
     this.furnished = view;
     this.arrow.set(arrowOf(state, view), moved);
-    this.gauge.wear(sceneAt(state, view).shifts);
+    const scene = sceneAt(state, view);
+    this.gauge.wear(wearStage(scene), scene.repairs, !moved);
     return this.decor.update(view, decorOf(state, view));
   }
 

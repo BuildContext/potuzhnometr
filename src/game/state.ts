@@ -4,8 +4,9 @@ import type { RowKind } from '../data/scenes.ts';
 import { SCENES } from '../data/scenes.ts';
 
 /** Что делает бонус. Называет его каждый герой по-своему, кроме more: texts.ts.
- *  Навсегда: more — сила клика, quote — автофарм, record — сила клика в обмен на часть гідності.
- *  Сразу: nezlamnist и hidnist — очки, tranche — доход последней минуты.
+ *  Навсегда: more — сила клика, quote — автофарм, record — сила клика в обмен на часть гідності,
+ *  nezlamnist и hidnist — эти очки прибывают быстрее, а герой заодно сильнее.
+ *  Сразу: tranche — доход последней минуты.
  *  На время: rush — клики ×3, sale — несколько покупок дешевле. */
 export type BonusId = 'more' | 'quote' | 'record' | 'nezlamnist' | 'hidnist' | 'tranche' | 'rush' | 'sale';
 
@@ -29,6 +30,16 @@ export interface SceneState {
   more: number;
   quote: number;
   record: number;
+  nezlamnist: number;
+  hidnist: number;
+  /** Сдвиги шкалы после последнего ремонта: от них прибор стареет. */
+  wear: number;
+  /** Сколько раз прибор чинили: столько на нём и заплаток. */
+  repairs: number;
+  /** Во что обойдётся ремонт, в потугах. Считается, когда сломалось сильнее, чтобы число не прыгало. */
+  fix: number;
+  /** Только что из ремонта, клики сильнее: сколько секунд осталось. */
+  fresh: number;
   /** Клики ×3: сколько секунд осталось. */
   rush: number;
   /** Покупки дешевле: сколько осталось. */
@@ -173,7 +184,8 @@ export const SAVE_VERSION = 4;
 
 export function newScene(): SceneState {
   return {
-    levels: {}, seen: [], earned: 0, shifts: 0, offers: 0, more: 0, quote: 0, record: 0, rush: 0, sale: 0, offer: null,
+    levels: {}, seen: [], earned: 0, shifts: 0, offers: 0, more: 0, quote: 0, record: 0, nezlamnist: 0, hidnist: 0,
+    wear: 0, repairs: 0, fix: 0, fresh: 0, rush: 0, sale: 0, offer: null,
   };
 }
 
