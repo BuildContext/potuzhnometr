@@ -2,6 +2,7 @@
 // для тех, кто вернулся к старому герою. Здесь только что и где, расставляет их ui/decor.ts.
 import { maxLevel } from '../game/economy.ts';
 import { level, type GameState } from '../game/state.ts';
+import { SAFE_BITS } from './safe.ts';
 import { SCENES, type RowKind, type SceneId } from './scenes.ts';
 import { DECOR_TEXTS } from './texts.ts';
 
@@ -61,7 +62,7 @@ const ROOMS: Record<SceneId, (n: Levels, houses: boolean[]) => Maybe[]> = {
     const bark = rung(n('crit'), CRITS);
     return [
       { id: 'house', art: `doghouse_${Math.min(house, 4)}`, at: [by(house, [-530, -535, -545, -560, -580]), 400, by(house, [290, 320, 370, 410, 460])], phone: [-345, 12, by(house, [190, 200, 220, 240, 270])] },
-      n('click') >= 100 && { id: 'car', art: 'rich_car', at: [-525, 560, 280] },
+      n('click') >= 100 && { id: 'car', art: 'rich_car', at: [-565, 560, 280] },
       cheese > 4 && { id: 'cheese_right', art: 'cheese_4', at: [345, 40, 420], phone: [330, 12, 300] },
       cheese > 5 && { id: 'cheese_left', art: 'cheese_4', at: [-330, 40, 420], phone: [-200, 12, 300] },
       cheese > 0 && { id: 'cheese', art: `cheese_${Math.min(cheese, 4)}`, at: [590, 430, by(cheese, [200, 260, 320, 380])], phone: [742, 560, by(cheese, [140, 175, 205, 230])] },
@@ -74,15 +75,14 @@ const ROOMS: Record<SceneId, (n: Levels, houses: boolean[]) => Maybe[]> = {
     ];
   },
 
-  // Стрелку с фліпчарта рисует ui/arrow.ts. Стрим обрастает светом, камерой, чашками и котом.
+  // Фліпчарт — это сама трибуна, стрелку с него рисует ui/arrow.ts. Стрим обрастает светом, камерой, чашками и котом.
   arestovych: (n) => {
     const stream = rung(n('auto'));
     return [
-      n('click') > 0 && { id: 'flipchart', art: 'flipchart', at: [-505, 330, 330], phone: [-335, 40, 220] },
-      stream > 4 && { id: 'lamp_2', art: 'stream_lamp', at: [-590, 540, 210] },
+      stream > 4 && { id: 'lamp_2', art: 'stream_lamp', at: [-655, 440, 200] },
       stream > 0 && { id: 'lamp', art: 'stream_lamp', at: [590, 420, 250], phone: [355, 40, 150] },
-      stream > 1 && { id: 'camera', art: 'stream_camera', at: [715, 520, 230], phone: [450, 40, 135] },
-      stream > 5 && { id: 'camera_2', art: 'stream_camera', at: [500, 560, 220], phone: [742, 650, 200], flip: true },
+      stream > 1 && { id: 'camera', art: 'stream_camera', at: [-545, 560, 240], phone: [450, 40, 135], flip: true },
+      stream > 5 && { id: 'camera_2', art: 'stream_camera', at: [662, 560, 225], phone: [742, 650, 200] },
       stream > 2 && { id: 'cups', art: 'stream_cups', table: [0.62, 0.13] },
       stream > 3 && { id: 'cat', art: 'stream_cat', table: [-0.58, 0.3] },
     ];
@@ -93,13 +93,13 @@ const ROOMS: Record<SceneId, (n: Levels, houses: boolean[]) => Maybe[]> = {
     const very = rung(n('crit'), CRITS);
     const warm = rung(n('point'));
     return [
-      warm > 4 && { id: 'tent_2', art: 'nezl_tent', at: [-545, 250, 330] },
-      warm > 0 && { id: 'tent', art: 'nezl_tent', at: [615, 360, 320], phone: [738, 500, 230] },
-      warm > 3 && { id: 'stove', art: 'nezl_stove', at: [-470, 430, 170] },
-      warm > 1 && { id: 'kettle', art: 'nezl_kettle', at: [500, 530, 220], phone: [450, 12, 165] },
-      warm > 2 && { id: 'generator', art: 'nezl_generator', at: [690, 580, 210], phone: [742, 640, 150] },
-      warm > 5 && { id: 'tent_3', art: 'nezl_tent', at: [520, 660, 250], flip: true },
-      n('guest') > 0 && { id: 'guest', art: 'patron_idle', at: [-560, 570, 270], phone: [275, 150, 200] },
+      warm > 4 && { id: 'tent_2', art: 'nezl_tent', at: [-575, 380, 330] },
+      warm > 0 && { id: 'tent', art: 'nezl_tent', at: [625, 360, 320], phone: [738, 500, 230] },
+      warm > 3 && { id: 'stove', art: 'nezl_stove', at: [-712, 470, 150] },
+      warm > 1 && { id: 'kettle', art: 'nezl_kettle', at: [590, 510, 200], phone: [450, 12, 165] },
+      warm > 2 && { id: 'generator', art: 'nezl_generator', at: [700, 575, 175], phone: [628, 338, 150] },
+      warm > 5 && { id: 'tent_3', art: 'nezl_tent', at: [668, 692, 230], flip: true },
+      n('guest') > 0 && { id: 'guest', art: 'patron_idle', at: [-590, 585, 260], phone: [275, 150, 200] },
       ...Array.from({ length: very ? very + 1 : 0 }, (_, i): Prop => ({
         id: `very_${i}`, art: 'plaque', table: [-0.62, 0.27, i * 0.092], text: i === 0 ? DECOR_TEXTS.potuzhno : i === very ? DECOR_TEXTS.veryBig : DECOR_TEXTS.very,
       })),
@@ -120,14 +120,14 @@ const ROOMS: Record<SceneId, (n: Levels, houses: boolean[]) => Maybe[]> = {
       channels > 1 && { id: 'tv_4', art: 'host_idle', tv: true, at: [350, -400, 170] },
       channels > 1 && { id: 'tv_5', art: 'host_idle', tv: true, at: [-530, -160, 160], phone: [730, -420, 150] },
       channels > 1 && { id: 'tv_6', art: 'host_idle', tv: true, at: [600, -150, 170] },
-      chair(1, [460, 270, 144], [285, 25, 160]),
-      chair(2, [584, 270, 144], [425, 25, 160]),
-      chair(3, [708, 270, 144], [565, 25, 160]),
-      help > 1 && { id: 'net', art: 'help_net', at: [680, 460, 190] },
-      n('guest') > 0 && { id: 'guest', art: 'chair_arestovych', at: [-500, 440, 230], phone: [-335, 90, 190] },
-      help > 0 && { id: 'boxes', art: 'help_boxes', at: [470, 480, 170], phone: [738, 410, 170] },
-      help > 2 && { id: 'pickup', art: 'help_pickup', at: [580, 660, 250], phone: [740, 650, 205] },
-      help > 3 && { id: 'drones', art: 'help_drones', at: [-520, 590, 250] },
+      chair(1, [512, 270, 124], [285, 25, 160]),
+      chair(2, [618, 270, 124], [425, 25, 160]),
+      chair(3, [724, 270, 124], [565, 25, 160]),
+      help > 1 && { id: 'net', art: 'help_net', at: [700, 455, 180] },
+      n('guest') > 0 && { id: 'guest', art: 'chair_arestovych', at: [-575, 430, 225], phone: [-335, 90, 190] },
+      help > 0 && { id: 'boxes', art: 'help_boxes', at: [535, 480, 170], phone: [738, 410, 170] },
+      help > 2 && { id: 'pickup', art: 'help_pickup', at: [612, 660, 250], phone: [740, 650, 205] },
+      help > 3 && { id: 'drones', art: 'help_drones', at: [-600, 582, 225] },
     ];
   },
 
@@ -168,13 +168,13 @@ const ROOMS: Record<SceneId, (n: Levels, houses: boolean[]) => Maybe[]> = {
       photos > 4 && { id: 'photo_5', art: 'photo_2', at: [-345, -420, 120], flip: true },
       photos > 5 && { id: 'photo_6', art: 'photo_1', at: [390, -400, 180], flip: true },
       // Стоит за трибуной, ноги за крышкой.
-      n('guest') > 0 && { id: 'guest', art: look, at: [-345, 75, 240], phone: [-340, 160, 220] },
-      n('dash') > 0 && { id: 'bag', art: `bag_${n('dash')}`, at: [-505, 470, by(n('dash'), [210, 270])], phone: [740, 560, by(n('dash'), [160, 205])] },
+      n('guest') > 0 && { id: 'guest', art: look, at: [-345, 75, 240], phone: [345, 45, 220] },
+      n('dash') > 0 && { id: 'bag', art: `bag_${n('dash')}`, at: [-560, 470, by(n('dash'), [210, 270])], phone: [740, 560, by(n('dash'), [160, 205])] },
       n('click') > 4 && { id: 'reports', art: 'reports', at: [600, 440, by(rung(n('click')) - 1, [170, 200, 230, 260])] },
       snails > 4 && { id: 'snail_big', art: 'snail', at: [650, 600, 240], flip: true },
-      snails > 5 && { id: 'snail_huge', art: 'snail', at: [-550, 600, 270] },
-      snails > 0 && { id: 'snail_1', art: 'snail', table: [0.64, 0.2] },
-      snails > 1 && { id: 'snail_2', art: 'snail', table: [0.42, 0.17] },
+      snails > 5 && { id: 'snail_huge', art: 'snail', at: [-615, 592, 250] },
+      snails > 0 && { id: 'snail_1', art: 'snail', table: [0.47, 0.155] },
+      snails > 1 && { id: 'snail_2', art: 'snail', table: [0.325, 0.14] },
       snails > 2 && { id: 'snail_3', art: 'snail', table: [-0.66, 0.19] },
       snails > 3 && { id: 'snail_4', art: 'snail', table: [-0.44, 0.16] },
     ];
@@ -192,7 +192,6 @@ const ROOMS: Record<SceneId, (n: Levels, houses: boolean[]) => Maybe[]> = {
     return [
       ...houses.map((sealed, i): Prop => ({ id: `house_${i}`, art: `house_${i + 1}`, at: PLOTS[i]![0], phone: PLOTS[i]![1], sealed })),
       gate > 2 && { id: 'toilet', art: 'rich_toilet', at: [-600, 460, 170] },
-      cash > 3 && { id: 'safe', art: 'rich_safe', at: [-455, 460, 170] },
       cash > 0 && { id: 'cash', art: 'rich_cash', at: [570, 420, 240], phone: [738, 455, 200] },
       gate > 3 && { id: 'yacht', art: 'rich_yacht', at: [712, 392, 150] },
       gate > 1 && { id: 'lion_1', art: 'rich_lion', at: [-540, 590, 150] },
@@ -213,16 +212,16 @@ const ROOMS: Record<SceneId, (n: Levels, houses: boolean[]) => Maybe[]> = {
     const tractors = rung(n('auto'));
     const posts = rung(n('click'));
     return [
-      { id: 'field', art: 'map_field', at: [0, 1000, 3200] },
+      { id: 'field', art: 'map_field', at: [0, 1000, 3200], phone: [0, 1560, 6400] },
       posts > 5 && { id: 'train', art: 'map_train', at: [662, 500, 230] },
-      posts > 0 && { id: 'post_1', art: 'map_post', at: [-440, 480, 104], phone: [585, 12, 80] },
-      posts > 2 && { id: 'post_2', art: 'map_post', at: [-535, 474, 104] },
-      posts > 3 && { id: 'post_3', art: 'map_post', at: [440, 480, 104], flip: true },
-      posts > 4 && { id: 'post_4', art: 'map_post', at: [535, 474, 104], flip: true },
-      tractors > 0 && { id: 'tractor_1', art: 'map_tractor', at: [-520, 562, 262], phone: [-345, 14, 235] },
-      tractors > 1 && { id: 'tractor_2', art: 'map_tractor', at: [535, 562, 270], flip: true },
-      tractors > 2 && { id: 'tractor_3', art: 'map_tractor', at: [-490, 655, 262] },
-      tractors > 3 && { id: 'tractor_4', art: 'map_tractor', at: [540, 655, 280], flip: true },
+      posts > 0 && { id: 'post_1', art: 'map_post', at: [-500, 480, 104], phone: [728, 462, 90] },
+      posts > 2 && { id: 'post_2', art: 'map_post', at: [-600, 474, 104] },
+      posts > 3 && { id: 'post_3', art: 'map_post', at: [500, 480, 104], flip: true },
+      posts > 4 && { id: 'post_4', art: 'map_post', at: [600, 474, 104], flip: true },
+      tractors > 0 && { id: 'tractor_1', art: 'map_tractor', at: [-592, 562, 250], phone: [758, 560, 210] },
+      tractors > 1 && { id: 'tractor_2', art: 'map_tractor', at: [612, 562, 262], flip: true },
+      tractors > 2 && { id: 'tractor_3', art: 'map_tractor', at: [-690, 506, 170] },
+      tractors > 3 && { id: 'tractor_4', art: 'map_tractor', at: [652, 655, 262], flip: true },
     ];
   },
 };
@@ -242,8 +241,8 @@ export function decorOf(state: GameState, index: number): Prop[] {
 
 /** Какие картинки понадобятся сцене, пока её прокачивают до уровня top. Их грузят заранее. */
 export function artsOf(index: number, top = Math.max(...RUNGS)): Set<string> {
-  const { id, rows } = SCENES[index]!;
-  const names = new Set<string>();
+  const { id, rows, podium } = SCENES[index]!;
+  const names = new Set<string>(podium === 'safe' ? Object.keys(SAFE_BITS) : []);
   // На каждой ступени картинки свои, поэтому складываются все.
   for (const step of [0, ...CRITS, ...RUNGS].filter((lvl) => lvl <= top)) {
     const n: Levels = (kind, scene = id) => {

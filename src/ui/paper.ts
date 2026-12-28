@@ -4,6 +4,7 @@ import type { Source } from '../data/cards.ts';
 import { T } from '../data/texts.ts';
 import { art } from './art.ts';
 import { h, replay } from './dom.ts';
+import { pointed } from './marks.ts';
 
 export interface Action {
   text: string;
@@ -72,7 +73,7 @@ export class Paper {
         const el = h('button', {
           class: `paper__go${action.bad ? ' is-bad' : ''}`, type: 'button',
           onclick: () => { if (performance.now() > this.readyAt) action.run(el); },
-        }, h('b', {}, action.text), action.note ? h('small', {}, action.note) : '');
+        }, h('b', {}, action.text), action.note ? h('small', {}, ...pointed(action.note)) : '');
         return el;
       })) : '');
     this.el.hidden = false;

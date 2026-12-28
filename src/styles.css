@@ -56,6 +56,8 @@ img { display: block; -webkit-user-drag: none; }
   position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: cover; object-position: 50% 100%;
   transform: scale(calc(1 + var(--heat) * .035)); transform-origin: 50% 60%;
+  /* Свой слой: иначе Safari на каждом ударе заново рисует весь фон, а у кордонов с ним и карту. */
+  will-change: transform;
 }
 .stage__rays {
   position: absolute; inset: -20%; opacity: 0; pointer-events: none;
@@ -104,7 +106,7 @@ img { display: block; -webkit-user-drag: none; }
 .play[data-look] > :is(.decor, .arrow) { --h: calc((100cqh - var(--desk)) / .677); }
 .prop {
   --at: var(--x); --low: var(--y); --wide: calc(var(--h) * var(--w) / 880);
-  position: absolute; left: calc(50% + var(--shift) + var(--h) * var(--at) / 880); bottom: calc(var(--desk) - var(--h) * var(--low) / 880);
+  position: absolute; left: calc(50% + var(--shift) + var(--h) * var(--at) * var(--spread, 1) / 880); bottom: calc(var(--desk) - var(--h) * var(--low) / 880);
   width: var(--wide); translate: -50%; transform-origin: 50% 100%;
 }
 .prop--table { --wide: calc(var(--d) * var(--w)); left: calc(50% + var(--d) * var(--x)); bottom: calc(var(--desk) + var(--d) * (var(--up) - .012)); }
@@ -113,7 +115,7 @@ img { display: block; -webkit-user-drag: none; }
 .prop.is-waiting { visibility: hidden; }
 /* Своя картинка ещё едет: чужая на её месте не стоит. Герой уходит целиком, вместе с открытым ртом. */
 .hero.is-away { display: none; }
-:is(.stage__bg, .podium).is-away { visibility: hidden; }
+:is(.stage__bg, .podium, .safe).is-away { visibility: hidden; }
 /* Пока нет героя, говорить некому, а пока нет фона, вещам не на чем стоять. */
 .hero.is-away ~ .bubble, .stage__bg.is-away ~ .play > :is(.decor, .arrow) { visibility: hidden; }
 .prop.is-new { animation: prop-in .55s cubic-bezier(.3, 1.6, .5, 1); }
@@ -140,11 +142,12 @@ img { display: block; -webkit-user-drag: none; }
   width: calc(var(--h) * 1600 / 880); height: calc(var(--h) * 1000 / 880); overflow: visible; pointer-events: none;
 }
 .arrow.is-off { visibility: hidden; }
+/* Поверх трибуны: только то, что ниже её кромки. */
+.arrow--front { clip-path: inset(62% 0 -60%); }
 .arrow path { fill: none; stroke: #d4482d; stroke-width: 15; stroke-linecap: round; stroke-linejoin: round; }
 /* ТЦК стоит на дороге: трибуны нет, люди в полный рост вокруг прибора, а он на своих ножках. Рост меряется прибором, поэтому
    он закрывает одно и то же на любом экране. --feet — где подошвы, в долях высоты холста, --floor — где земля под ними. */
 .stand { display: none; }
-[data-scene='tck'] .podium { display: none; }
 [data-scene='tck'] .stand {
   display: block; position: absolute; left: calc(50% - var(--d) * .6); bottom: calc(var(--base) - var(--d) * .045); width: calc(var(--d) * 1.2); pointer-events: none;
 }
@@ -169,10 +172,34 @@ img { display: block; -webkit-user-drag: none; }
 .hero .hero__mouth { transform-origin: var(--lips); visibility: hidden; }
 .hero .hero__lids { visibility: hidden; }
 
-.podium {
+/* Трибуна и сейф. Места картинок — в точках трибуны, на всю её ширину их 900: src/data/podiums.ts и safe.ts. */
+.podium, .safe {
   position: absolute; left: 50%; top: calc(100cqh - var(--desk));
-  width: calc(var(--d) * 1.66); margin-left: calc(var(--d) * -.83); pointer-events: none;
+  width: calc(var(--d) * 1.66); aspect-ratio: 1; margin-left: calc(var(--d) * -.83); pointer-events: none;
 }
+:is(.podium, .safe) img { position: absolute; left: calc(var(--x) / 9 * 1%); top: calc(var(--y) / 9 * 1%); width: calc(var(--w) / 9 * 1%); height: auto; }
+.podium__words { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.podium__word { font-family: var(--display); stroke: none; }
+/* Бегущая строка телемарафона: по кромке стойки, без шва. */
+.ticker {
+  position: absolute; left: -.3%; top: 4.75%; width: 100.6%; height: 5%; overflow: hidden; color: #fff8ea;
+  font: calc(var(--d) * .067)/1 var(--display); white-space: nowrap; letter-spacing: .02em;
+}
+.ticker span { display: block; width: max-content; padding-top: .07em; white-space: pre; animation: ticker 39s linear infinite; }
+@keyframes ticker { to { transform: translateX(-50%); } }
+[data-calm] .ticker span { animation: none; }
+/* Сейф Міндіча вместо трибуны, src/ui/safe.ts. Дверь сужается от петель слева, поэтому щель растёт справа.
+   Деньги лежат под дверью и вылезают из-за её края. */
+.safe { --open: 1; }
+.safe .safe_door { transform-origin: 5.88% 50%; transform: scaleX(var(--open)); transition: transform .5s cubic-bezier(.3, 1.7, .5, 1); }
+.safe .safe__bit { rotate: var(--tilt); }
+/* Тень от края двери: он в 54 + 792 точках от левого края трибуны. */
+.safe__shade { position: absolute; left: calc((54 + 792 * var(--open)) / 9 * 1%); top: 10%; width: 4%; height: 98.5%; background: linear-gradient(90deg, rgb(22 12 6 / .55), transparent); transition: left .5s cubic-bezier(.3, 1.7, .5, 1); }
+.safe_cash.is-new { animation: stuffed .6s cubic-bezier(.3, 1.6, .5, 1); }
+.safe_tape.is-new, .safe_seal.is-new { animation: stuck .45s cubic-bezier(.3, 1.5, .5, 1) backwards; }
+.safe_tape.is-new + .safe_tape.is-new { animation-delay: .25s; }
+@keyframes stuffed { from { translate: -70% 0; } }
+@keyframes stuck { from { scale: 2; opacity: 0; } }
 
 /* Шлагбаум лежит поперёк стола, поднимается за левый край. Опора — 87,6% ширины картинки. */
 .boom {
@@ -199,8 +226,9 @@ img { display: block; -webkit-user-drag: none; }
 }
 .is-dark .dark { opacity: 1; }
 .is-silent .dark { opacity: 1; }
-.hero, .signs, .boom, .decor, .arrow { transition: opacity .7s; }
-.is-silent :is(.hero, .signs, .boom, .decor, .arrow) { opacity: 0; }
+/* Хвилина мовчання: шуток на сцене нет, и на трибуне тоже. */
+.hero, .signs, .boom, .decor, .arrow, .podium__words, .ticker span { transition: opacity .7s; }
+.is-silent :is(.hero, .signs, .boom, .decor, .arrow, .podium__words, .ticker span) { opacity: 0; }
 .candle { position: absolute; left: 50%; bottom: calc(var(--desk) - var(--d) * .07); width: calc(var(--d) * .62); margin-left: calc(var(--d) * -.31); opacity: 0; transition: opacity .7s; pointer-events: none; }
 .is-silent .candle { opacity: 1; }
 
@@ -209,19 +237,25 @@ img { display: block; -webkit-user-drag: none; }
   border-radius: 50%; pointer-events: none; opacity: calc(var(--heat) * .95); transform: scale(calc(1.04 + var(--heat) * .16));
   background: radial-gradient(circle, #ffd45e 60%, #ff9d3c 66%, transparent 71%);
 }
+/* У вольтметра и телевизора углы: круглое сияние их не обведёт. */
+:is([data-scene='zelensky'], [data-scene='marathon']) .aura { height: var(--d); border-radius: calc(var(--d) * .16); background: #ffb84a; box-shadow: 0 0 calc(var(--d) * .07) calc(var(--d) * .015) #ffb84a; transform: scale(calc(.99 + var(--heat) * .05)); }
+[data-scene='zelensky'] .aura { width: calc(var(--d) * 1.12); margin-left: calc(var(--d) * -.56); border-radius: calc(var(--d) * .08); }
 .gauge { border-radius: 50%; touch-action: none; cursor: pointer; }
 .gauge svg { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .gauge__face { transform-origin: 200px 200px; transform-box: view-box; transition: transform .09s cubic-bezier(.3, 1.6, .6, 1); }
 .gauge.is-down .gauge__face { transform: translateY(13px) scale(.985); transition-duration: .03s; }
 .gauge__mid { font: 700 21px 'Rubik Variable', sans-serif; }
 .gauge__plates text { font: 700 23px 'Rubik Variable', sans-serif; letter-spacing: -.4px; }
+.gauge__plates .is-long { font-size: 20px; }
 .gauge__word { font: 25px var(--display); }
+/* «Дуже потужно» помещается между краями шкалы. */
+.gauge__word.is-long { font-size: 23px; }
 .gauge__total { font: 700 25px 'Rubik Variable', sans-serif; font-variant-numeric: tabular-nums; }
 .gauge__lamp circle:last-child { fill: #7d2a1b; }
 .gauge__glow { opacity: 0; }
 .gauge.is-over .gauge__lamp circle:last-child { fill: #ffd45e; }
 .gauge.is-over .gauge__glow { animation: glow .5s ease-in-out infinite alternate; }
-.gauge.is-over .gauge__word { fill: var(--brick); }
+.gauge.is-over .gauge__word { font-size: 22px; fill: var(--brick); }
 @keyframes glow { from { opacity: .15; } to { opacity: .85; } }
 .gauge.is-shifting :is(.gauge__mid, .gauge__plates text) { animation: roll .5s cubic-bezier(.3, 1.5, .5, 1); }
 /* Поломки по стадиям и заплатки по ремонтам. Что из них видно, решает gauge.ts. */
@@ -240,6 +274,75 @@ img { display: block; -webkit-user-drag: none; }
 @keyframes patch { from { transform: scale(2.2) rotate(-14deg); opacity: 0; } }
 .gauge__card text { font: 800 27px 'Rubik Variable', sans-serif; letter-spacing: -.6px; transform: skewX(-7deg); }
 .gauge__card .gauge__was { font-size: 17px; font-weight: 600; opacity: .6; }
+/* Части корпуса, что загораются, когда зашкаливает, и мигают, когда прибор разбит: у кого нет лампочки. */
+.is-over .gauge__lit { fill: #ffe27a; }
+.gauge[data-worn='3']:not(.is-over) .gauge__lit { animation: flicker 1.1s steps(2, jump-none) infinite; }
+@keyframes flicker { to { fill-opacity: .35; } }
+.dial__note { font: 25px var(--display); }
+/* Ошейник, src/ui/dials/patron.ts. На косточке между шишками места меньше, чем на табличке. */
+[data-dial='collar'] .gauge__plates text { font-size: 21px; }
+[data-dial='collar'] .gauge__plates .is-long { font-size: 17.5px; }
+/* Будильник, arestovych.ts. Молоточек бьёт по чашкам, когда зашкаливает. Погнута та чашка, с чьей стороны бьётся стекло. */
+[data-dial='alarm'] .gauge__word.is-long { font-size: 20px; }
+[data-dial='alarm'] .gauge__plates text { font-size: 21px; }
+[data-dial='alarm'] .gauge__plates .is-long { font-size: 18.5px; }
+.alarm__bell { transform-origin: 200px 20px; transform-box: view-box; }
+.alarm__hammer { transform-origin: 200px 40px; transform-box: view-box; }
+.is-over .alarm__hammer { animation: ring .12s ease-in-out infinite alternate; }
+.is-over .alarm__bell { animation: jingle .12s ease-in-out infinite alternate; }
+@keyframes ring { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+@keyframes jingle { from { translate: -1.5px 0; } to { translate: 1.5px 0; } }
+.gauge:is([data-worn='2'], [data-worn='3']):not(.is-mirrored) .alarm__bell_r { transform: translate(9px, 4px) rotate(21deg) scaleY(.86); }
+.gauge:is([data-worn='2'], [data-worn='3']).is-mirrored .alarm__bell_l { transform: translate(-9px, 4px) rotate(-21deg) scaleY(.86); }
+/* Вольтметр, zelensky.ts. Корпус прямоугольный, шире остальных. */
+[data-dial='meter'] { border-radius: calc(var(--d) * .08); }
+[data-dial='meter']::before { content: ''; position: absolute; inset: 1% -6% 0; border-radius: inherit; }
+[data-dial='meter'] .gauge__plates text { font-size: 21px; fill: #fff4da; }
+[data-dial='meter'] .gauge__plates .is-long { font-size: 19px; }
+[data-dial='meter'] .gauge__word { font-size: 24px; }
+[data-dial='meter'] .gauge__word.is-long { font-size: 17px; }
+[data-dial='meter'] .gauge__total { font-size: 38px; }
+[data-dial='meter'] .gauge__total.is-long { font-size: 28px; }
+.meter__unit { font: 38px var(--display); }
+.meter__grade { font: 700 14.5px 'Rubik Variable', sans-serif; }
+.gauge[data-worn='3'] .meter__switch { transform: translateY(14px); }
+/* Телевизор, marathon.ts. */
+[data-dial='tv'] { border-radius: calc(var(--d) * .16); }
+[data-dial='tv'] .gauge__plates text { font-size: 22px; }
+[data-dial='tv'] .gauge__plates .is-long { font-size: 18.5px; }
+.tv__horn { transform-origin: 200px 14px; transform-box: view-box; }
+.gauge:is([data-worn='2'], [data-worn='3']):not(.is-mirrored) .tv__horn_r { transform: rotate(31deg) scale(.94); }
+.gauge:is([data-worn='2'], [data-worn='3']).is-mirrored .tv__horn_l { transform: rotate(-31deg) scale(.94); }
+/* Колесо, tck.ts. Вместо лампочки синий маячок. */
+.wheel__beacon { fill: #2f6fc4; }
+.is-over .wheel__beacon { animation: beacon .36s steps(2, jump-none) infinite; }
+.gauge[data-worn='3']:not(.is-over) .wheel__beacon { animation: beacon 1.2s steps(2, jump-none) infinite; }
+@keyframes beacon { from { fill: #2f6fc4; } to { fill: #b9e2ff; } }
+[data-dial='wheel'] .gauge__plates text { font-size: 22px; }
+[data-dial='wheel'] .gauge__plates .is-long { font-size: 18.5px; }
+/* Звёзды и компас, partners.ts и border.ts. */
+[data-dial='stars'] .gauge__plates text { font-size: 22px; }
+[data-dial='stars'] .gauge__plates .is-long { font-size: 19px; }
+[data-dial='compass'] .gauge__plates text { font-size: 21.5px; fill: #fff; }
+[data-dial='compass'] .gauge__plates .is-long { font-size: 18px; }
+.compass__side { font: 17px var(--display); }
+.is-over .compass__side { fill: #c22f16; }
+/* Замок сейфа, src/ui/dials/lock.ts. */
+[data-dial='lock'] .gauge__word { font-size: 22px; fill: #f4c53c; }
+/* «Дуже потужно» стоит между табличками. */
+[data-dial='lock'] .gauge__word.is-long { font-size: 18px; }
+[data-dial='lock'] .gauge__total { font-size: 24px; }
+[data-dial='lock'] .gauge__plates text { font-size: 21px; }
+[data-dial='lock'] .gauge__plates .is-long { font-size: 18.5px; }
+[data-dial='lock']:is(.is-over, [data-worn='3']) .gauge__word { fill: #ff7a55; }
+.lock__num { font: 21px var(--display); }
+.lock__lamp { fill: #d4482d; }
+.lock__glow { opacity: 0; }
+.is-over .lock__lamp { fill: #ff5a36; }
+.is-over .lock__code { fill: #c22f16; }
+.is-over .lock__glow { animation: glow .5s ease-in-out infinite alternate; }
+.lock__broken, .gauge[data-worn='3'] .lock__whole { display: none; }
+.gauge[data-worn='3'] .lock__broken { display: inline; }
 @keyframes roll { from { transform: translateY(-26px); opacity: 0; } }
 
 .bubble {
@@ -291,7 +394,7 @@ img { display: block; -webkit-user-drag: none; }
    она ни была, кнопка остаётся узкой и не задевает ни портреты, ни меню. Слова — где они влезают. */
 .repair {
   --tool: clamp(16px, calc(var(--d) * .125), 34px);
-  position: absolute; right: calc(50% + var(--d) * .26); bottom: max(3px, calc(var(--base) - 7px)); display: grid; justify-items: center; padding: 0 4px 2px;
+  position: absolute; right: calc(50% + var(--d) * .26); bottom: max(0px, calc(var(--base) - 7px)); display: grid; justify-items: center; padding: 0 4px 2px;
   border: var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 3px 0 var(--ink); text-align: left; cursor: default; touch-action: manipulation; transition: opacity .3s;
 }
 /* Нажимается больше, чем видно. */
@@ -383,9 +486,9 @@ img { display: block; -webkit-user-drag: none; }
 .toast.is-in { animation: toast-in .34s cubic-bezier(.25, 1.35, .5, 1); }
 @keyframes toast-in { from { transform: translateY(-60%); opacity: 0; } }
 .toast__head { display: flex; align-items: center; gap: 10px; padding: 9px 12px 9px 9px; }
-.toast__head img { flex: none; width: 46px; height: 46px; }
+.toast__head > img { flex: none; width: 46px; height: 46px; }
 .toast__head b { display: block; font: 16px/1.12 var(--display); }
-.toast__head span { display: block; margin-top: 3px; font-size: 14px; font-weight: 600; line-height: 1.18; color: #5c4632; }
+.toast__head div > span { display: block; margin-top: 3px; font-size: 14px; font-weight: 600; line-height: 1.18; color: #5c4632; }
 .toast__choices { display: grid; grid: auto / auto-flow 1fr; gap: 8px; padding: 0 9px 13px; }
 .toast__go { position: relative; display: grid; align-content: start; gap: 3px; padding: 6px 8px 7px; border: var(--line); border-radius: 11px; background: #fff8ea; box-shadow: 0 3px 0 var(--ink); text-align: center; line-height: 1.12; }
 /* Одни слова, без подписей: посередине кнопки, клавиша рядом с ними. */
@@ -568,7 +671,7 @@ img { display: block; -webkit-user-drag: none; }
 .row.is-max .row__key, .goal:not(.is-ready) .row__key { display: none; }
 
 .row {
-  position: relative; display: grid; grid-template: "icon name price" 1fr "icon effect price" 1fr / auto 1fr auto; gap: 2px 11px; align-items: center; padding: 9px 12px 9px 9px;
+  position: relative; display: grid; grid-template: "icon name price" auto "icon effect price" auto / auto 1fr auto; gap: 2px 11px; align-items: center; padding: 9px 12px 9px 9px;
   border: var(--line); border-radius: 15px; background: var(--paper-dim); box-shadow: 0 4px 0 var(--ink); overflow: hidden;
   transition: background .15s, transform .06s, box-shadow .06s;
 }
@@ -576,10 +679,13 @@ img { display: block; -webkit-user-drag: none; }
 .row__icon img { width: 100%; height: 100%; object-fit: contain; }
 .row__name { grid-area: name; align-self: end; font-weight: 700; font-size: 17px; line-height: 1.12; }
 .row__effect { grid-area: effect; align-self: start; font-size: 14px; line-height: 1.2; color: #5c4632; }
-/* Значок очков и число за ним. */
-.row__gain { white-space: nowrap; }
-.row__gain img { display: inline-block; width: 1.25em; height: 1.25em; margin: -.3em .22em -.25em .05em; vertical-align: middle; }
+/* Значок очков и число или слово за ним: в списке, на карточках, бумажках и полоске событий. */
+.marked { display: inline-block; }
+.marked span { white-space: nowrap; }
+.mark { display: inline-block; width: 1.25em; height: 1.25em; margin: -.3em .22em -.25em .05em; vertical-align: middle; }
 .row__price { grid-area: price; padding: .28em .6em; border: 2.5px solid rgb(43 28 18 / .3); border-radius: 10px; font-weight: 800; font-size: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Значок с числом не рвётся. Не хватает места — в две строки встаёт цена, а не вылезает за край. */
+.row.has-mark .row__price { white-space: normal; text-align: center; line-height: 1.1; }
 .row__level { position: absolute; left: -4px; top: -4px; min-width: 22px; padding: 0 5px; border-radius: 8px; background: var(--ink); color: var(--paper); font-size: 13px; font-weight: 700; line-height: 20px; text-align: center; }
 .row__level:empty { display: none; }
 .shop__empty { margin: 6px 4px; font-weight: 600; color: #7a5f42; text-wrap: balance; }
@@ -685,7 +791,7 @@ img { display: block; -webkit-user-drag: none; }
 .card--now .card__icon { background: #f3b39f; }
 .card__icon img { width: 100%; height: 100%; }
 .card__text b { display: block; font: 20px/1.14 var(--display); text-wrap: balance; }
-.card__text span { display: block; margin-top: 7px; font-size: 16.5px; font-weight: 600; line-height: 1.2; text-wrap: balance; }
+.card__text > span { display: block; margin-top: 7px; font-size: 16.5px; font-weight: 600; line-height: 1.2; text-wrap: balance; }
 .card__tag { position: absolute; top: -15px; left: 50%; padding: .15em .8em; border: var(--line); border-radius: 9px; background: var(--mustard); font-size: 13.5px; font-weight: 700; transform: translateX(-50%); }
 .card--now .card__tag { background: var(--brick); color: #fff8ea; }
 .card kbd { position: absolute; right: 9px; top: 9px; min-width: 22px; border: 2px solid rgb(43 28 18 / .35); border-radius: 6px; font: 700 13px/18px 'Rubik Variable', sans-serif; text-align: center; color: #5c4632; }
@@ -884,7 +990,7 @@ img { display: block; -webkit-user-drag: none; }
 .final__which { display: grid; gap: 2px; margin-top: 10px !important; font-size: 13px; line-height: 1.2; color: #5c4632; }
 .final__which b { font-size: 15px; font-weight: 800; color: var(--ink); }
 
-.dev { position: fixed; z-index: 60; left: 50%; bottom: 6px; display: flex; gap: 4px; transform: translateX(-50%); }
+.dev { position: fixed; z-index: 60; left: 50%; bottom: 6px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: max-content; max-width: calc(100vw - 8px); transform: translateX(-50%); }
 .dev button { padding: 5px 9px; border-radius: 7px; background: rgb(0 0 0 / .72); color: #fff; font-size: 12px; }
 
 /* ---------- телефон стоя: лист снизу, прибор над ним и никогда под ним ---------- */
@@ -897,7 +1003,7 @@ img { display: block; -webkit-user-drag: none; }
   .stage__bg { height: calc(100% - var(--sheet)); }
   [data-scene='patron'] { --ground: #bead7b; } [data-scene='arestovych'] { --ground: #9f6632; } [data-scene='zelensky'] { --ground: #582722; }
   [data-scene='marathon'] { --ground: #2a4859; } [data-scene='tck'] { --ground: #757675; } [data-scene='partners'] { --ground: #a6584c; }
-  [data-scene='mindich'] { --ground: #b7b0a4; } [data-scene='border'] { --ground: #6b553d; }
+  [data-scene='mindich'] { --ground: #b7b0a4; } [data-scene='border'] { --ground: #b0793f; }
   .play > * { --d: min(52cqw, 50cqh); --base: 7px; --desk: calc(var(--base) + var(--d) * 1.13); --shift: -6.5cqw; }
   /* Герой чуть левее середины: справа от него должно поместиться облачко. Двоим, наоборот, мешает столбик портретов слева. */
   .play[data-look^='officer_'] > * { --shift: 3cqw; --h: calc((100cqh - var(--desk)) / .677 * .78); }
@@ -953,14 +1059,14 @@ img { display: block; -webkit-user-drag: none; }
   /* Слева столбик портретов, поэтому полоска начинается после него. */
   .toast { left: 58px; right: 6px; top: 4px; width: auto; max-width: 430px; margin-left: auto; border-radius: 13px; }
   .toast__head { gap: 8px; padding: 6px 9px 7px 6px; }
-  .toast__head img { width: 34px; height: 34px; }
+  .toast__head > img { width: 34px; height: 34px; }
   .toast__head b { font-size: 14px; }
-  .toast__head span { margin-top: 2px; font-size: 12.5px; }
+  .toast__head div > span { margin-top: 2px; font-size: 12.5px; }
   /* Сообщение без кнопок как можно ниже ростом: под ним голова героя. */
   .toast[data-event='note'] .toast__head { gap: 7px; padding: 3px 9px 4px 6px; }
-  .toast[data-event='note'] .toast__head img { width: 29px; height: 29px; }
+  .toast[data-event='note'] .toast__head > img { width: 29px; height: 29px; }
   .toast[data-event='note'] .toast__head b { font-size: 13px; }
-  .toast[data-event='note'] .toast__head span { margin-top: 0; font-size: 12px; }
+  .toast[data-event='note'] .toast__head div > span { margin-top: 0; font-size: 12px; }
   .toast__choices { gap: 7px; padding: 0 7px 11px; }
   .toast__go { align-content: center; min-height: 40px; padding: 5px 5px 6px; }
   .toast__go i { font-size: 11px; }
@@ -1087,7 +1193,7 @@ img { display: block; -webkit-user-drag: none; }
   .card { grid-template: auto / auto 1fr; justify-items: start; align-items: center; gap: 12px; padding: 13px 11px 12px; text-align: left; }
   .card__icon { width: 58px; height: 58px; padding: 6px; border-radius: 13px; }
   .card__text b { font-size: min(18px, 4.5vw); }
-  .card__text span { margin-top: 3px; font-size: 15px; }
+  .card__text > span { margin-top: 3px; font-size: 15px; }
   .card__tag { top: -14px; left: auto; right: 11px; font-size: 12px; transform: none; }
   .card kbd { display: none; }
 }
@@ -1100,7 +1206,7 @@ img { display: block; -webkit-user-drag: none; }
   .bonus__words { padding: .28em .65em; }
   .card { padding: 9px 9px 8px; }
   .card__icon { width: 44px; height: 44px; padding: 4px; }
-  .card__text span { margin-top: 1px; font-size: 14px; }
+  .card__text > span { margin-top: 1px; font-size: 14px; }
 }
 @media (max-aspect-ratio: 9/10) and (max-height: 480px) { .bubble { bottom: calc(var(--desk) + 2px); } }
 /* Невысокий телефон: у новости и без шапки два заголовка, а прибор должен остаться открытым. */
@@ -1200,7 +1306,7 @@ img { display: block; -webkit-user-drag: none; }
   .tray__label { font-size: 14px; }
   .toast { left: auto; right: 12px; width: calc(50cqw - 26px); max-width: 430px; top: 8px; }
   .toast__head b { font-size: 18px; }
-  .toast__head span, .toast__go b { font-size: 15.5px; }
+  .toast__head div > span, .toast__go b { font-size: 15.5px; }
   .toast__go small, .toast__go i { font-size: 13.5px; }
   .paper__box { width: min(560px, 100%); padding: 22px 24px 26px; }
   .paper__head img { width: 86px; height: 86px; }
@@ -1238,6 +1344,8 @@ img { display: block; -webkit-user-drag: none; }
 @media (max-height: 520px) and (min-aspect-ratio: 9/10) {
   :root { --panel: clamp(270px, 38vw, 350px); --hud: 54px; }
   .play > * { --d: min(44cqw, 50cqh); --base: 6px; }
+  /* Герой здесь мельче, а трибуна прежняя: вещи расходятся в стороны, иначе спрячутся за ней. */
+  :root:not([data-scene='tck']) .prop { --spread: 1.34; }
   [data-scene='tck'] .play { --one: 1.5; --duo: 1.36; --police: 1.56; --signs: 50px; }
   .bubble { font-size: 13px; padding: .5em .65em; }
   .hud { padding: 6px 8px; gap: 8px; }
@@ -1272,6 +1380,8 @@ img { display: block; -webkit-user-drag: none; }
   .row__effect { font-size: 12px; }
   .row__level { min-width: 18px; font-size: 11px; line-height: 17px; }
   .row__price { font-size: 14px; }
+  /* Список узкий, а слов много: длинная цена сразу в две строки, иначе слова встают столбиком. */
+  .row.has-mark .row__price { width: min-content; }
   .goalbox { margin: 0 8px 8px; }
   .goal { padding: 5px 10px 5px 5px; }
   .needs { grid: auto / auto-flow 1fr; gap: 8px; margin-top: 5px; }
@@ -1295,9 +1405,9 @@ img { display: block; -webkit-user-drag: none; }
   .levers { right: 8px; gap: 6px; }
   .toast { right: 8px; top: 0; width: min(330px, calc(100cqw - 62px)); border-radius: 12px; }
   .toast__head { gap: 7px; padding: 4px 8px 5px 5px; }
-  .toast__head img { width: 32px; height: 32px; }
+  .toast__head > img { width: 32px; height: 32px; }
   .toast__head b { font-size: 13.5px; }
-  .toast__head span { margin-top: 1px; font-size: 12px; }
+  .toast__head div > span { margin-top: 1px; font-size: 12px; }
   .toast__choices { gap: 6px; padding: 0 6px 10px; }
   .toast__go { gap: 1px; min-height: 36px; padding: 3px 5px 4px; }
   .toast__go i { font-size: 10.5px; }
@@ -1334,7 +1444,7 @@ img { display: block; -webkit-user-drag: none; }
   .card { gap: 7px; padding: 15px 8px 11px; border-width: 3px; }
   .card__icon { width: 54px; height: 54px; padding: 5px; border-radius: 12px; }
   .card__text b { font-size: 15px; }
-  .card__text span { margin-top: 3px; font-size: 13.5px; }
+  .card__text > span { margin-top: 3px; font-size: 13.5px; }
   .card__tag { top: -13px; font-size: 12px; }
   .card kbd { display: none; }
   .curtain h2 { font-size: 34px; margin-bottom: 9px; -webkit-text-stroke-width: 7px; }

@@ -2,6 +2,7 @@
 import { calm, h } from './dom.ts';
 
 const INK = '#2b1c12';
+const NOTES = ['#a4c993', '#8fb87f', '#b4d3a2'];
 const FONT = '"Dela Gothic One", "Rubik Variable", sans-serif';
 
 interface Word {
@@ -10,7 +11,7 @@ interface Word {
 }
 interface Bit {
   x: number; y: number; vx: number; vy: number; age: number; life: number;
-  size: number; color: string; spin: number; turn: number; shape: 0 | 1 | 2; pull: number;
+  size: number; color: string; spin: number; turn: number; shape: 0 | 1 | 2 | 3; pull: number;
 }
 
 export class Fx {
@@ -56,6 +57,15 @@ export class Fx {
     }
   }
 
+  /** Купюры веером из щели: вправо и вверх, потом падают, переворачиваясь. */
+  bills(x: number, top: number, bottom: number, size: number): void {
+    const amount = calm.matches ? 4 : 20;
+    for (let i = 0; i < amount; i++) {
+      const y = top + (bottom - top) * ((i + Math.random()) / amount);
+      this.bit(x, y, size * (3 + Math.random() * 15), -size * (5 + Math.random() * 13), size * (0.8 + Math.random() * 0.45), 1.1 + Math.random() * 0.7, NOTES, size * 26, 3);
+    }
+  }
+
   /** Дождь из бумажек при выходе нового героя. */
   confetti(colors: string[]): void {
     const amount = calm.matches ? 20 : 130;
@@ -69,14 +79,41 @@ export class Fx {
     }
   }
 
-  private bit(x: number, y: number, vx: number, vy: number, size: number, life: number, colors: string[], pull: number): void {
+  private bit(x: number, y: number, vx: number, vy: number, size: number, life: number, colors: string[], pull: number, shape = Math.floor(Math.random() * 3)): void {
     if (this.bits.length > 320) return;
     this.bits.push({
       x, y, vx, vy, size, life, pull, age: 0,
       color: colors[Math.floor(Math.random() * colors.length)]!,
       spin: (Math.random() - 0.5) * 16, turn: Math.random() * 6,
-      shape: Math.floor(Math.random() * 3) as 0 | 1 | 2,
+      shape: shape as Bit['shape'],
     });
+  }
+
+  /** Купюра: волнистая бумажка с кружком. Переворачивается, пока летит. */
+  private note({ size, color, age, spin }: Bit): void {
+    const { ctx } = this;
+    const [w, t] = [size / 2, size / 4];
+    ctx.scale(1, 0.35 + 0.65 * Math.abs(Math.cos(age * spin)));
+    ctx.beginPath();
+    ctx.moveTo(-w, -t);
+    ctx.quadraticCurveTo(-w / 3, -t * 1.5, 0, -t);
+    ctx.quadraticCurveTo(w / 3, -t * 0.5, w, -t);
+    ctx.lineTo(w, t);
+    ctx.quadraticCurveTo(w / 3, t * 1.5, 0, t);
+    ctx.quadraticCurveTo(-w / 3, t * 0.5, -w, t);
+    ctx.closePath();
+    ctx.lineWidth = Math.max(2, size * 0.09);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, t * 0.55, 0, 7);
+    ctx.fillStyle = '#dcedcd';
+    ctx.fill();
+    ctx.lineWidth *= 0.55;
+    ctx.stroke();
   }
 
   frame(dt: number): void {
@@ -101,6 +138,7 @@ export class Fx {
       ctx.rotate(b.turn);
       ctx.scale(fade, fade);
       ctx.beginPath();
+      if (b.shape === 3) { this.note(b); continue; }
       if (b.shape === 0) ctx.arc(0, 0, b.size / 2, 0, 7);
       else if (b.shape === 1) ctx.rect(-b.size / 2, -b.size / 3, b.size, b.size / 1.5);
       else { ctx.moveTo(0, -b.size / 1.6); ctx.lineTo(b.size / 1.8, b.size / 2); ctx.lineTo(-b.size / 1.8, b.size / 2); ctx.closePath(); }

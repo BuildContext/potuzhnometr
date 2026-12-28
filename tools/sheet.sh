@@ -10,9 +10,9 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 only=${1:-}
 webp=(-strip -quality 90 -define webp:alpha-quality=100 -define webp:method=6)
 
-# key <лист>: смесь цвета с пурпуром раскладывается обратно на цвет и прозрачность.
+# key <лист> [файл]: смесь цвета с пурпуром раскладывается обратно на цвет и прозрачность.
 key() {
-  magick "assets/raw/$1.png" -alpha set -channel RGBA -fx \
+  magick "${2:-assets/raw/$1.png}" -alpha set -channel RGBA -fx \
     'aa=1-max(0,min(u.r,u.b)-u.g); kk=max(aa,0.004); channel((u.r-(1-aa))/kk, u.g/kk, (u.b-(1-aa))/kk, 0, aa)' \
     -channel A -level '10%,90%' +channel "$tmp/$1.png"
 }
@@ -58,12 +58,25 @@ sheet() {
   done
 }
 
-# stand <имя>: трибуна дорисована поверх нарисованной кодом, поэтому стоит в кадре на том же месте, что и рисунок 900x1500.
+# stand <имя> <x>,<y>,<сторона> <тень x>,<y>,<rx> [обвод…]: трибуна героя. Модель рисовала её поверх эскиза, поэтому она стоит в кадре
+# ровно там же. Кадр — квадрат в точках трибуны (крышка от 20 до 880, её верх — ноль): левый верхний угол и сторона.
+# Снизу ложится тень на землю. Обводы — в точках листа 1024: там остатки заливки между вещами, их стираем.
+# Печатает строку для src/data/podiums.ts: где лежит картинка.
 stand() {
   [ -n "$only" ] && [ "$only" != "$1" ] && return 0
-  key "$1"
-  magick "$tmp/$1.png" -crop 696x1160+68+44 +repage -resize '900x1500!' "${webp[@]}" "assets/sprites/$1.webp"
-  echo "$1 $(($(wc -c < "assets/sprites/$1.webp") / 1024))K"
+  local name=$1 x y side sx sy rx; IFS=, read -r x y side <<< "$2"; IFS=, read -r sx sy rx <<< "$3"; shift 3
+  local wipe=(); for poly in "$@"; do wipe+=(-draw "polygon $poly"); done
+  [ ${#wipe[@]} -gt 0 ] && { magick "assets/raw/$name.png" -fill '#FF00FF' "${wipe[@]}" "$tmp/$name.src.png"; key "$name" "$tmp/$name.src.png"; } || key "$name"
+  # Крупнее, чем пришло: на экранах с двойной плотностью увеличивать пришлось бы браузеру, а он мылит.
+  local size=1400 k; k=$(magick -format "%[fx:$size/$side]" xc: info:)
+  local px py pr; read -r px py pr < <(magick -format "%[fx:($sx-($x))*$k] %[fx:($sy-($y))*$k] %[fx:$rx*$k]\n" xc: info:)
+  magick "$tmp/$name.png" -filter Lanczos -resize "${size}x${size}" -channel RGB -unsharp 0x1+0.7+0.01 +channel "$tmp/$name.big.png"
+  magick -size "${size}x$((size + 60))" xc:none -fill 'rgba(43,28,18,0.32)' -draw "ellipse $px,$py $pr,$(magick -format "%[fx:22*$k]" xc: info:) 0,360" \
+    "$tmp/$name.big.png" -gravity North -compose Over -composite "$tmp/$name.all.png"
+  local box; box=$(magick "$tmp/$name.all.png" -format '%@' info:)
+  magick "$tmp/$name.all.png" -crop "$box" +repage "${webp[@]}" -quality 82 "assets/sprites/$name.webp"
+  local w=${box%%x*} rest=${box#*x}; local hh=${rest%%+*} off=${rest#*+}
+  magick -format "  $name: [%[fx:round(${off%+*}/$k+($x))], %[fx:round(${off#*+}/$k+($y))], %[fx:round($w/$k)], %[fx:round($hh/$k)]],\n" xc: info:
 }
 
 # car <имя> [обвод]: одна машина во весь лист, крупнее остальных вещей. В обводе полоса закрашена ровно: модель пишет на ней цифры.
@@ -74,8 +87,12 @@ car() {
   echo "$1 $(magick identify -format '%wx%h' "assets/sprites/$1.webp") $(($(wc -c < "assets/sprites/$1.webp") / 1024))K"
 }
 
-stand podium
-stand podium_barrier
+stand podium_patron     -115,-45,1130 450,1046,452
+stand podium_arestovych -115,-45,1130 450,1046,440
+stand podium_zelensky   -185,-180,1270 450,1046,560
+stand podium_marathon   -115,-45,1130 450,1046,420
+stand podium_partners   -185,-180,1270 450,1040,560
+stand podium_border     -160,-200,1220 450,856,560
 sheet sheet_cheese     2x2 cheese_1 cheese_2 cheese_3 cheese_4
 sheet sheet_doghouse   2x2 doghouse_1 doghouse_2 doghouse_3 doghouse_4
 sheet sheet_stream     2x2:,555 stream_lamp:glow stream_camera stream_cups stream_cat
@@ -86,8 +103,9 @@ sheet sheet_bus        2x2 bus_front - billboard bodycam
 sheet sheet_photos     2x2:570,550 photo_1 photo_2 photo_3 photo_4
 sheet sheet_partners   2x2 snail bag_1 bag_2 reports
 sheet sheet_houses     2x2 house_1 house_2 house_3 house_4
-sheet sheet_riches_a   3x2 rich_toilet rich_safe rich_bars rich_chest rich_lion rich_champagne
+sheet sheet_riches_a   3x2 rich_toilet - rich_bars rich_chest rich_lion rich_champagne
 sheet sheet_riches_b   3x2 rich_cash rich_vase rich_ring rich_car rich_yacht rich_crown
+sheet sheet_cash       3x2 safe_cash_1 safe_cash_2 safe_cash_3 safe_cash_4 safe_cash_5 safe_cash_6
 sheet sheet_map        2x2:590, map_tractor map_post map_train map_light:glow
 sheet sheet_emblems    3x2 emblem_kharkiv emblem_zaporizhzhia emblem_kherson emblem_donetsk emblem_luhansk:solid emblem_crimea
 sheet sheet_catch      3x2 fly_cheese fly_jar fly_paper fly_envelope fly_coffee fly_melon

@@ -7,6 +7,7 @@ import type { EventId, GameState } from '../game/state.ts';
 import { art } from './art.ts';
 import { h, replay } from './dom.ts';
 import { percent, short } from './format.ts';
+import { pointed } from './marks.ts';
 
 /** Полоска встаёт под палец: первые мгновения кнопки не нажимаются. */
 const LOCK_MS = 600;
@@ -82,12 +83,12 @@ export class Toast {
     this.readyAt = performance.now() + LOCK_MS;
     this.choices = choices.map(({ tag, text: words, note }, i) => {
       const el = h('button', { class: 'toast__go', type: 'button', onclick: () => this.press(i + 1) },
-        tag ? h('i', {}, tag) : '', h('b', {}, words), note ? h('small', {}, note) : '', h('kbd', { 'aria-hidden': 'true' }, KEYS[i]!));
+        tag ? h('i', {}, tag) : '', h('b', {}, words), note ? h('small', {}, ...pointed(note)) : '', h('kbd', { 'aria-hidden': 'true' }, KEYS[i]!));
       return el;
     });
     this.el.replaceChildren(
       h('div', { class: 'toast__head' }, h('img', { src: art(icon), alt: '', draggable: 'false' }),
-        h('div', {}, h('b', {}, title), text ? h('span', {}, text) : '')),
+        h('div', {}, h('b', {}, title), text ? h('span', {}, ...pointed(text)) : '')),
       this.choices.length ? h('div', { class: 'toast__choices' }, ...this.choices) : '',
       this.fuse);
     this.fuse.style.transform = 'scaleX(0)';
