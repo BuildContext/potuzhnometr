@@ -11,6 +11,7 @@ import { art } from './art.ts';
 import { h, replay, setText } from './dom.ts';
 import { comma, percent, power, short, withUnit } from './format.ts';
 import { MapView } from './map.ts';
+import { marked } from './marks.ts';
 
 interface Handlers {
   /** times — сколько уровней подряд. */
@@ -42,24 +43,26 @@ interface RowView {
 const PER_SEC = '/\u2060с';
 
 /** Что изменится после покупки: полно для широкого экрана и коротко для телефона.
- *  Числа считает та же формула, что и игра. {hidnist} и {nezlamnist} — место для значка этих очков. */
+ *  Числа считает та же формула, что и игра. {hidnist} и {nezlamnist} — место для значка этих очков, см. marks.ts. */
 function effect(state: GameState, index: number, row: RowDef): [wide: string, narrow: string] {
   const scene = sceneAt(state, index);
   const lvl = level(scene, row.kind);
   if (isFolder(row.kind)) {
     const { mult } = B.FOLDERS[row.kind];
     const name = SCENE_TEXTS[index]!.rows[row.kind]?.levels?.[lvl];
-    return [`${name ? `${name}: клік` : 'Клік'} ×${comma(mult)}, ${T.lacksOf.hidnist} −${percent(B.FOLDER_EATS)}`, `Клік ×${comma(mult)} −гідн.`];
+    const bite = `{hidnist}−${percent(B.FOLDER_EATS)}`;
+    return [`${name ? `${name}: клік` : 'Клік'} ×${comma(mult)}, ${T.hidnist} ${bite}`, `Клік ×${comma(mult)} ${bite}`];
   }
-  // Аппетит виден, пока его не убрали: «гідність −0,1/с».
-  const eats = row.eats && level(scene, 'support') === 0
-    ? `, ${T.hidnist} −${comma(row.eats * (level(scene, 'bodycam') > 0 ? B.BODYCAM_LEAVES : 1))}${PER_SEC}` : '';
+  // Аппетит виден, пока его не убрали: «гідність 💙 −0,1/с».
+  const bite = row.eats && level(scene, 'support') === 0
+    ? `{hidnist}−${comma(row.eats * (level(scene, 'bodycam') > 0 ? B.BODYCAM_LEAVES : 1))}${PER_SEC}` : '';
+  const [eats, nibbles] = bite ? [`, ${T.hidnist} ${bite}`, ` ${bite}`] : ['', ''];
   // Бонусы очков ускоряют и пункты, и волонтеров.
   const drops = (each: number, points: Points) => `+${comma(each * pointsBoost(state, points), 3)}${PER_SEC}`;
   switch (row.kind) {
     case 'dash': {
       const look = SCENE_TEXTS[index]!.rows.dash?.levels?.[lvl];
-      return [`${look ? `${look}: ` : ''}клік ×${B.DASH_MULT}${eats}`, `Клік ×${B.DASH_MULT}${eats && ' −гідн.'}`];
+      return [`${look ? `${look}: ` : ''}клік ×${B.DASH_MULT}${eats}`, `Клік ×${B.DASH_MULT}${nibbles}`];
     }
     case 'offline': {
       const share = percent(B.OFFLINE_SHARE[lvl + 1]!);
@@ -71,8 +74,8 @@ function effect(state: GameState, index: number, row: RowDef): [wide: string, na
         : ['Гідність', `{hidnist}${drops(B.VOLUNTEER_HIDNIST_PER_SEC, 'hidnist')}`];
       return [`${word} ${gain}`, gain];
     }
-    case 'bodycam': return ['Буси їдять удвічі менше гідності', 'Їсть удвічі менше'];
-    case 'support': return ['Буси більше не їдять гідність', 'Більше не їсть'];
+    case 'bodycam': return ['Буси їдять удвічі менше {hidnist}гідності', 'Їсть удвічі менше {hidnist}'];
+    case 'support': return ['Буси більше не їдять {hidnist}гідність', 'Більше не їсть {hidnist}'];
     case 'guest': {
       const from = SCENES.findIndex(({ id }) => id === SCENES[index]!.guest);
       return [T.guestDoes(comma(B.GUEST_MULT), SCENE_TEXTS[from]!.whose), T.guestShort(comma(B.GUEST_MULT))];
@@ -92,17 +95,15 @@ function effect(state: GameState, index: number, row: RowDef): [wide: string, na
   // Прибавку меньше округления видно только с десятыми: 14,1к → 14,6к.
   const digits = power(now) === power(then) ? 1 : 0;
   // На телефоне переносится где угодно, иначе длинное «квнтлн» вытолкнет цену за край карточки.
-  return [`${word} ${power(now, digits)} → ${power(then, digits)}${tail}${eats}`, `${word} +${power(then - now).replace('\u00a0', ' ')}`];
+  return [`${word} ${power(now, digits)} → ${power(then, digits)}${tail}${eats}`, `${word} +${power(then - now).replace('\u00a0', ' ')}${nibbles}`];
 }
 
 const written = new WeakMap<Element, string>();
-/** Текст строки, где вместо {hidnist} и {nezlamnist} стоят значки. Число от значка не отрывается. */
+/** Текст строки со значками. Переписывается, только если он другой. */
 function setEffect(el: Element, text: string): void {
   if (written.get(el) === text) return;
   written.set(el, text);
-  const [before, id, gain] = text.split(/\{(\w+)\}/) as [string, Points?, string?];
-  // Слова перед значком нет — за него говорит подпись картинки.
-  el.replaceChildren(before, ...(id ? [h('span', { class: 'row__gain' }, h('img', { src: art(`icon_${id}`), alt: before ? '' : T[id], draggable: 'false' }), gain)] : []));
+  el.replaceChildren(...marked(text));
 }
 
 /** Какая клавиша нажимает строку. Стоит в углу картинки, видно только там, где есть мышь. */
@@ -221,9 +222,11 @@ export class Shop {
       const own = state.cases.items.filter(({ kind }) => kind === row.kind);
       const seized = own.filter(({ status }) => status === 'seized').length;
       el.classList.toggle('is-seized', seized > 0);
+      el.classList.toggle('has-mark', narrow.includes('{'));
       setEffect(view.effect, seized && maxed ? T.seized(seized, own.length) : wide);
       setEffect(view.brief, seized && maxed ? T.seized(seized, own.length) : narrow);
-      const cash = maxed ? '✓' : short(cost);
+      // Пробел перед словом обычный: рядом со значком очков длинной цене можно встать в две строки.
+      const cash = maxed ? '✓' : short(cost).replace(/\u00a0(?=\D)/, ' ');
       setText(view.price, cash);
       // На телефоне «20,7 скстлн» обычным размером вылезает за край карточки.
       view.el.classList.toggle('is-long', cash.length > 9);

@@ -7,6 +7,7 @@ import { sceneAt, type BonusId, type GameState } from '../game/state.ts';
 import { art, hasOwn } from './art.ts';
 import { h, replay, setText, unbroken } from './dom.ts';
 import { percent, plural, withUnit } from './format.ts';
+import { pointed } from './marks.ts';
 
 function effect(state: GameState, index: number, id: BonusId): string {
   switch (id) {
@@ -151,7 +152,7 @@ export class BonusPopup {
         },
       },
       h('span', { class: 'card__icon' }, h('img', { src: icon(index, id), alt: '', draggable: 'false' })),
-      h('span', { class: 'card__text' }, h('b', {}, bonusName(index, id)), h('span', {}, effect(state, index, id))),
+      h('span', { class: 'card__text' }, h('b', {}, bonusName(index, id)), h('span', {}, ...pointed(effect(state, index, id)))),
       h('span', { class: 'card__tag' }, BONUS_TAGS[id]),
       h('kbd', {}, String(i + 1)));
       return card;

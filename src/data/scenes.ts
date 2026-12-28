@@ -1,5 +1,6 @@
 // Сцена — это данные. Новая сцена добавляется сюда, движок не меняется.
 import * as B from './balance.ts';
+import type { PodiumName } from './podiums.ts';
 
 /** Что делает строка прокачки. Движок знает только эти виды.
  *  point и volunteer приносят очки, bodycam и support уменьшают аппетит своей сцены к гідності,
@@ -46,8 +47,8 @@ export interface SceneDef {
   /** Что пролетает мимо с крыльями. */
   flies: string;
   background: string;
-  /** Вместо трибуны. */
-  podium?: string;
+  /** Трибуна. safe — сейф под шлагбаумом: он собран из частей, см. data/safe.ts. Нет — все стоят на земле. */
+  podium?: PodiumName | 'safe';
   /** Речей не произносит, поэтому у карты не выступает. */
   silent?: boolean;
   rows: RowDef[];
@@ -72,6 +73,7 @@ export const SCENES: SceneDef[] = [
     hero: 'patron',
     flies: 'fly_cheese',
     background: 'bg_patron',
+    podium: 'podium_patron',
     rows: [
       { kind: 'click', icon: 'item_paw', price: B.CLICK },
       { kind: 'auto', icon: 'item_nose', price: B.AUTO },
@@ -86,6 +88,7 @@ export const SCENES: SceneDef[] = [
     ages: true,
     flies: 'fly_jar',
     background: 'bg_1',
+    podium: 'podium_arestovych',
     rows: [
       { kind: 'click', icon: 'item_marker', price: B.CLICK },
       { kind: 'auto', icon: 'item_stream', price: B.AUTO },
@@ -102,6 +105,7 @@ export const SCENES: SceneDef[] = [
     guest: 'patron',
     flies: 'fly_coffee',
     background: 'bg_2',
+    podium: 'podium_zelensky',
     rows: [
       { kind: 'click', icon: 'item_address', price: B.CLICK },
       { kind: 'auto', icon: 'item_video', price: B.AUTO },
@@ -118,6 +122,7 @@ export const SCENES: SceneDef[] = [
     guest: 'arestovych',
     flies: 'fly_jar',
     background: 'bg_3',
+    podium: 'podium_marathon',
     needsHidnist: true,
     rows: [
       { kind: 'click', icon: 'item_news', price: B.CLICK },
@@ -154,6 +159,7 @@ export const SCENES: SceneDef[] = [
     guest: 'zelensky',
     flies: 'fly_envelope',
     background: 'bg_5',
+    podium: 'podium_partners',
     rows: [
       { kind: 'click', icon: 'item_thanks', price: B.CLICK },
       { kind: 'auto', icon: 'item_tranche', price: B.AUTO },
@@ -165,13 +171,13 @@ export const SCENES: SceneDef[] = [
     next: B.OPEN.mindich,
   },
   {
-    // Вместо трибуны шлагбаум, вместо речей калькулятор, вместо «Ривка» папки.
+    // Вместо трибуны сейф под шлагбаумом, вместо речей калькулятор, вместо «Ривка» папки.
     id: 'mindich',
     hero: 'mindich',
     guest: 'tck',
     flies: 'fly_envelope',
     background: 'bg_6',
-    podium: 'podium_barrier',
+    podium: 'safe',
     silent: true,
     rows: [
       { kind: 'click', icon: 'item_barrier', price: B.CLICK },
@@ -191,6 +197,7 @@ export const SCENES: SceneDef[] = [
     portrait: 'map_face',
     flies: 'fly_melon',
     background: 'bg_7',
+    podium: 'podium_border',
     rows: [
       { kind: 'click', icon: 'item_push', price: B.CLICK },
       { kind: 'auto', icon: 'item_tractors', price: B.AUTO },

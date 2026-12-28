@@ -1,5 +1,6 @@
 // Центр экрана: фон, вещи вокруг героя, сам герой за трибуной, облачко с фразой и прибор.
 import { arrowOf, artsOf, decorOf } from '../data/decor.ts';
+import { safeOf } from '../data/safe.ts';
 import { SCENES } from '../data/scenes.ts';
 import { CARDBOARD } from '../data/texts.ts';
 import { isMap, wearStage } from '../game/economy.ts';
@@ -10,8 +11,10 @@ import { Decor } from './decor.ts';
 import { calm, h, replay, unbroken } from './dom.ts';
 import { Gauge } from './gauge.ts';
 import { MAP_ARTS, MapView } from './map.ts';
+import { Podium } from './podium.ts';
 import { Crew, isPair, partsOf } from './puppet.ts';
 import { isHere, later, ready, saving } from './ready.ts';
+import { Safe, SAFE_ARTS } from './safe.ts';
 import { Spring } from './spring.ts';
 
 /** Где за спиной героя стоят картонки: % ширины слева, % высоты снизу, наклон. По очереди с двух сторон. */
@@ -35,8 +38,10 @@ const RETRY_MS = 3000;
 const JOLT = [[0, 0], [-7, 4], [6, -4], [-3, 2], [0, 0]] as const;
 
 const wait = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
+/** Трибуна сцены: у Міндіча это сейф из нескольких картинок, у ТЦК её нет. */
+const podiumArts = (index: number): string[] => { const { podium } = SCENES[index]!; return podium === 'safe' ? SAFE_ARTS : podium ? [podium] : []; };
 /** Фон и трибуна сцены. */
-const backdrop = (index: number) => [SCENES[index]!.background, SCENES[index]!.podium ?? 'podium'];
+const backdrop = (index: number) => [SCENES[index]!.background, ...podiumArts(index)];
 
 export class Stage {
   readonly gauge = new Gauge();
@@ -52,7 +57,11 @@ export class Stage {
   private banner = h('div', { class: 'banner', 'aria-hidden': 'true' });
   private bg = h('img', { class: 'stage__bg', alt: '', draggable: 'false', decoding: 'sync' });
   private rays = h('div', { class: 'stage__rays' });
-  private podium = h('img', { class: 'podium', alt: '', draggable: 'false', decoding: 'sync' });
+  private podium = new Podium();
+  /** Вместо трибуны у Міндіча. */
+  readonly safe = new Safe();
+  /** Картинки нынешней трибуны. */
+  private stands: string[] = [];
   /** У ТЦК трибуны нет: прибор стоит на дороге, на ножках. */
   private stand = h('img', { class: 'stand', src: art('gauge_stand'), alt: '', draggable: 'false' });
   /** Стрела шлагбаума, градусы. Клик её приподнимает. */
@@ -64,7 +73,7 @@ export class Stage {
   private candle = h('img', { class: 'candle', src: art('event_candle'), alt: '', draggable: 'false' });
   /** Всё, что приходит с покупками, стоит не на фоне, а вокруг героя: так оно видно на любом экране. */
   private decor = new Decor();
-  private arrow = new Arrow();
+  private arrow = new Arrow(this.podium.el);
   private furnished = -1;
   /** В каком образе герой должен стоять. Пока его картинки едут, стоит в прежнем. */
   private wearing = '';
@@ -78,7 +87,7 @@ export class Stage {
 
   constructor() {
     this.play = h('div', { class: 'play' },
-      this.decor.back, this.arrow.el, this.signs, ...this.hero.els, this.decor.front, this.podium, this.stand, this.boom,
+      this.decor.back, this.arrow.el, this.signs, ...this.hero.els, this.decor.front, this.podium.el, this.arrow.front, this.safe.el, this.stand, this.boom,
       h('div', { class: 'dark' }), this.candle, h('div', { class: 'aura' }),
       this.gauge.el, this.banner, this.bubble, this.hint, this.side);
     this.el = h('section', { class: 'stage' }, this.bg, h('div', { class: 'stage__map' }, this.map.el), this.rays, this.play);
@@ -115,10 +124,16 @@ export class Stage {
   setScene(index: number, hero: string, look: string): void {
     const scene = SCENES[index]!;
     document.documentElement.dataset.scene = scene.id;
-    const [bg, podium] = backdrop(index);
-    this.place(this.bg, bg!);
-    this.place(this.podium, podium!);
-    this.boom.hidden = !scene.podium;
+    const { podium } = scene;
+    const safe = podium === 'safe';
+    this.stands = podiumArts(index);
+    this.place(this.bg, [scene.background], () => { this.bg.src = art(scene.background); });
+    this.podium.el.hidden = safe || !podium;
+    this.safe.el.hidden = !safe;
+    this.boom.hidden = !safe;
+    if (podium === 'safe') this.place(this.safe.el, this.stands, () => this.safe.dress());
+    else if (podium) this.place(this.podium.el, this.stands, () => this.podium.put(podium));
+    this.gauge.dress(scene.id);
     this.play.dataset.look = look;
     this.show(isHere(this.cast(hero, look)));
     this.dress(hero, look);
@@ -127,7 +142,7 @@ export class Stage {
   }
 
   /** Без чего герой не выходит. Трибуна тоже: без неё он висит в воздухе. */
-  private cast(hero: string, look: string): string[] { return [...partsOf(hero, look), this.podium.dataset.art!]; }
+  private cast(hero: string, look: string): string[] { return [...partsOf(hero, look), ...this.stands]; }
 
   private show(on: boolean): void {
     if (on && this.away && this.bubbleUntil) replay(this.bubble, 'is-pop');
@@ -136,12 +151,13 @@ export class Stage {
   }
 
   /** Чужая картинка на новой сцене не задерживается: своя ещё едет — место пустое. */
-  private place(img: HTMLImageElement, name: string): void {
-    img.dataset.art = name;
-    img.src = art(name);
-    const here = isHere([name]);
-    img.classList.toggle('is-away', !here);
-    if (!here) void this.bring([name], () => img.dataset.art === name, () => { img.src = art(name); img.classList.remove('is-away'); });
+  private place(el: HTMLElement, names: string[], put: () => void): void {
+    const key = names.join();
+    el.dataset.art = key;
+    const here = isHere(names);
+    el.classList.toggle('is-away', !here);
+    if (here) put();
+    else void this.bring(names, () => el.dataset.art === key, () => { put(); el.classList.remove('is-away'); });
   }
 
   /** Ждёт картинки, сколько понадобится, и ставит их, если они ещё нужны. Пропала сеть — пробует снова. */
@@ -179,7 +195,8 @@ export class Stage {
     this.arrow.set(arrowOf(state, view), moved);
     const scene = sceneAt(state, view);
     this.gauge.wear(wearStage(scene), scene.repairs, !moved);
-    return this.decor.update(view, decorOf(state, view));
+    const safe = safeOf(state, view);
+    return [...(safe ? this.safe.set(safe, moved) : []), ...this.decor.update(view, decorOf(state, view))];
   }
 
   /** Герой переодевается, когда все картинки нового образа на месте, а до этого стоит как стоял.
@@ -225,7 +242,8 @@ export class Stage {
     if (calm.matches) return;
     const push = (el: Element, from = '0px') => el.animate(
       JOLT.map(([x, y]) => ({ translate: `calc(${from} + ${x}px) ${y}px` })), { duration: 240 });
-    for (const el of [this.podium, this.stand, this.boom, this.gauge.el, ...this.hero.els]) push(el);
+    for (const el of [this.podium.el, this.arrow.front, this.safe.el, this.stand, this.boom, this.gauge.el, ...this.hero.els]) push(el);
+    this.safe.shudder();
     // Что стоит на крышке, едет вместе с ней. Эти вещи и так сдвинуты на полширины влево.
     for (const el of this.decor.front.querySelectorAll('.prop--table')) push(el, '-50%');
   }

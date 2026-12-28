@@ -4,6 +4,8 @@ import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import * as B from '../src/data/balance.ts';
 import { artsOf, decorOf, RUNGS } from '../src/data/decor.ts';
+import { PODIUMS } from '../src/data/podiums.ts';
+import { CASH, gapOf, SAFE, SAFE_BITS, safeOf, SEALS } from '../src/data/safe.ts';
 import { SCENES } from '../src/data/scenes.ts';
 import { CATCH_TEXTS, ENDING_TEXTS, FIELD_TEXTS, inSeason, isPromise, MEDAL_TEXTS, SCENE_TEXTS, SEASONS, STEP_TEXTS } from '../src/data/texts.ts';
 import { buy, catchIt, click, offline, openingSummary, openNext, takeStep, tick } from '../src/game/actions.ts';
@@ -15,6 +17,7 @@ import { clearField, heatAt, isDone, newField, sniff, type Field, type Find } fr
 import { MEDALS, newMedals } from '../src/game/medals.ts';
 import { deserialize, serialize } from '../src/game/save.ts';
 import { newGame, type GameState } from '../src/game/state.ts';
+import { dialOf } from '../src/ui/dials/index.ts';
 import { placeholder } from '../src/ui/placeholders.ts';
 import { power, short } from '../src/ui/format.ts';
 import { A, ALL, close, count, D, IDS, K, M, N, P, pay, row, seeded, upTo, W, Z } from './help.ts';
@@ -295,7 +298,8 @@ function grown(index: number, lvl: number): GameState {
 
 test('у каждой картинки игры есть файл или рисунок', () => {
   const names = [
-    ...ALL.flatMap((i) => [...artsOf(i), SCENES[i]!.background, SCENES[i]!.podium ?? 'podium', SCENES[i]!.flies, ...SCENES[i]!.rows.map(({ icon }) => icon)]),
+    ...ALL.flatMap((i) => [...artsOf(i), SCENES[i]!.background, SCENES[i]!.flies, ...SCENES[i]!.rows.map(({ icon }) => icon)]),
+    ...Object.keys(PODIUMS), ...Object.keys(SAFE), ...Object.keys(SAFE_BITS),
     ...MEDALS.map(({ icon }) => icon), 'medal', 'seal', 'cafe_table', 'gauge_stand', 'boom', 'map_face', 'map_light', 'cardboard', 'bg_field',
     ...['mound', 'hole', 'found', 'bone', 'boot', 'can', 'sign'].map((name) => `mine_${name}`),
     ...B.REGIONS.map(({ id }) => `emblem_${id}`), ...ENDINGS.map((id) => `final_${id}`),
@@ -368,4 +372,70 @@ test('большие числа названы словами до децилі�
   // Округление не оставляет «1000 тис.» вместо миллиона.
   assert.deepEqual([999_400, 999_600, 999.6e6].map((n) => said(n)[0]), ['999 тис.', '1 млн', '1 млрд']);
   for (let e = 0; e < 40; e++) for (const text of said(9.996 * 10 ** e)) assert.ok(text.length <= 10 && !/NaN|undefined|e\+/.test(text), text);
+});
+
+/* ---------- трибуны, сейф и приборы ---------- */
+
+test('у каждого героя своя трибуна и свой прибор, у ТЦК трибуны нет', () => {
+  const podiums = SCENES.map(({ podium }) => podium);
+  assert.deepEqual(ALL.filter((i) => !podiums[i]), [SCENES.findIndex(({ id }) => id === 'tck')]);
+  assert.equal(podiums[N], 'safe');
+  assert.equal(new Set(podiums).size, SCENES.length);
+  assert.deepEqual(podiums.filter((name) => name && name !== 'safe').sort(), Object.keys(PODIUMS).sort());
+  assert.equal(new Set(SCENES.map(({ id }) => dialOf(id).id)).size, SCENES.length);
+});
+
+test('трибуны закрывают прибор сзади и достают до земли', () => {
+  // Точки трибуны: прибор — круг радиусом 271 с серединой в 450;341, крышка от 20 до 880.
+  for (const [name, [x, y, w, h]] of Object.entries(PODIUMS)) {
+    assert.ok(x <= 20 && x + w >= 880, `${name}: крышка уже, чем надо`);
+    assert.ok(y <= 2 && y + h > 341 + 271, `${name}: не закрывает прибор`);
+  }
+});
+
+test('сейф: пачка за каждый уровень «Готівки», щель всё шире', () => {
+  const s = upTo(N);
+  assert.deepEqual(ALL.filter((i) => safeOf(upTo(D), i)), [N]);
+  assert.deepEqual(safeOf(s, N), { cash: 0, seals: 0 });
+  assert.equal(gapOf(0), 0);
+  assert.equal(CASH.length, maxLevel(row(N, 'crit')));
+  for (let lvl = 1; lvl <= CASH.length; lvl++) {
+    s.scenes[N]!.levels.crit = lvl;
+    assert.equal(safeOf(s, N)!.cash, lvl);
+    assert.ok(gapOf(lvl) > gapOf(lvl - 1));
+  }
+});
+
+test('сейф: печать НАБУ только за отданную папку, и не больше двух', () => {
+  const s = upTo(N);
+  s.cases.items = [{ kind: 'midas', status: 'quiet' }, { kind: 'midas', status: 'tape' }, { kind: 'midas', status: 'montage' }];
+  assert.equal(safeOf(s, N)!.seals, 0);
+  giveToNabu(s, s.cases.items[1]!);
+  assert.equal(safeOf(s, N)!.seals, 1);
+  s.cases.items = Array.from({ length: 5 }, () => ({ kind: 'dynasty', status: 'seized' }));
+  assert.equal(safeOf(s, N)!.seals, SEALS.length);
+});
+
+test('у каждого прибора на месте числа, стрелка, поломки и заплатки', () => {
+  for (const { id } of SCENES) {
+    const dial = dialOf(id);
+    const picture = dial.draw();
+    const has = (what: string) => assert.ok(picture.includes(what), `${id}: нет ${what}`);
+    ['gauge__face', 'gauge__word', 'gauge__total', 'data-n="min"', 'data-n="max"', 'data-n="was"', 'data-n="now"'].forEach(has);
+    dial.hands.forEach(({ part }) => has(`class="${part}"`));
+    [1, 2, 3].forEach((stage) => has(`data-stage="${stage}"`));
+    [1, 2, 3, 4].forEach((repairs) => has(`data-patch="${repairs}"`));
+    // Показывает первая: она сама идёт по шкале, а не догоняет другую.
+    assert.ok(dial.hands[0]!.behind === undefined && dial.hands[0]!.to > dial.hands[0]!.from);
+  }
+});
+
+test('замок: V начинает между 55 и 0, а на полной шкале стоит между 10 и 15', () => {
+  const [vee, ring] = dialOf('mindich').hands;
+  /** Число под V: на ободе их двенадцать, через 30 градусов. */
+  const under = (v: number, r: number) => ((((v - r) % 360) + 360) % 360) / 6;
+  assert.equal(under(vee!.from, ring!.from), 57.5);
+  assert.equal(under(vee!.to, ring!.to), 12.5);
+  // Обод идёт навстречу.
+  assert.ok(vee!.to > vee!.from && ring!.to < ring!.from);
 });

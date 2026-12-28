@@ -265,7 +265,10 @@ export class App {
     stage.gauge.kick(crit ? 2.2 : 1);
     stage.warm();
     this.fx.word(x, y - 26, `+${power(gain * unit(state.view))}`, (crit ? 56 : 34) * (compact ? 0.78 : 1), concern ? '#a9dcf5' : crit ? '#ffc34d' : '#fff4da', crit);
-    this.fx.burst(x, y, crit ? 26 : 4, SPARKS, crit ? 1.3 : 0.6);
+    // У сейфа на ×10 вместо искр летят купюры.
+    const slit = crit && !silent ? stage.safe.slit : null;
+    if (slit) this.fx.bills(slit.x, slit.top, slit.bottom, stage.gauge.el.clientWidth * 0.12);
+    else this.fx.burst(x, y, crit ? 26 : 4, SPARKS, crit ? 1.3 : 0.6);
     this.hud.bump();
     stage.raise(crit ? 3.4 : 1);
     if (silent) {
@@ -1012,6 +1015,15 @@ export class App {
     this.state.balance = Math.max(this.state.balance, cost.price * unit(lastScene(this.state)));
     this.state.nezlamnist = Math.max(this.state.nezlamnist, cost.nezlamnist ?? 0);
     this.state.hidnist = Math.max(this.state.hidnist, cost.hidnist ?? 0);
+  }
+
+  /** Для панели ?dev: сразу следующий герой, без накопления и завесы. */
+  debugHero(): void {
+    if (this.paused || this.curtain.active) return;
+    this.debugGoal();
+    if (!openNext(this.state)) return;
+    this.save();
+    this.showScene();
   }
 
   /** Для панели ?dev: событие, подарок, викторина, плёнка и мелкая папка приходят сразу, рычаг перезаряжен. */
