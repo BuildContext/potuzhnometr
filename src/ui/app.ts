@@ -629,7 +629,11 @@ export class App {
     const { state } = this;
     if (index > lastScene(state) || this.curtain.active) return;
     this.head(index === state.view ? -1 : index);
-    if (this.heading < 0) return;
+    if (this.heading < 0) {
+      // Эти очки приносит он сам: идти некуда, только показать строку.
+      if (points) this.shop.want(state, points);
+      return;
+    }
     void this.fetch(index).then(() => {
       // Пока ехали, игрок передумал, открыл карточку или нового героя.
       if (this.heading !== index) return;

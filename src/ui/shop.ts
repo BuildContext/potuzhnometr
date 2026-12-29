@@ -9,7 +9,7 @@ import {
 import { level, sceneAt, type GameState } from '../game/state.ts';
 import { art } from './art.ts';
 import { h, replay, setText } from './dom.ts';
-import { comma, percent, power, short, withUnit } from './format.ts';
+import { comma, outOf, percent, power, short } from './format.ts';
 import { MapView } from './map.ts';
 import { marked } from './marks.ts';
 
@@ -110,7 +110,8 @@ function setEffect(el: Element, text: string): void {
 /** Какая клавиша нажимает строку. Стоит в углу картинки, видно только там, где есть мышь. */
 const key = (n: number) => h('kbd', { class: 'row__key', 'aria-hidden': 'true' }, String(n));
 
-/** Сколько очков уже есть из нужных. Не хватает — кнопка «Прокачати» ведёт к герою, который их приносит. */
+/** Сколько очков уже есть из нужных. Не хватает — кнопка «Прокачати» ведёт к герою, который их приносит,
+ *  а у него самого подсвечивает строку в этом же списке. */
 interface NeedView { id: Points; el: HTMLButtonElement; num: HTMLElement; go: HTMLElement; who: HTMLImageElement }
 
 export class Shop {
@@ -270,6 +271,13 @@ export class Shop {
     if (!this.wanted) return;
     const { id, view: { row, slot }, from } = this.wanted;
     const left = Math.ceil((goalCost(state)?.[id] ?? 0) - state[id]);
+    // К нему не приходили, он тут и живёт: ярлык не должен висеть до конца сцены, галочка есть у цели.
+    if (left <= 0 && isLast(state, this.index)) {
+      slot.classList.remove('is-wanted', 'is-calling');
+      this.lack.remove();
+      this.wanted = null;
+      return;
+    }
     slot.classList.toggle('is-wanted', left > 0);
     slot.classList.toggle('is-calling', left > 0 && level(sceneAt(state, this.index), row.kind) === from);
     this.lack.classList.toggle('is-enough', left <= 0);
@@ -294,12 +302,16 @@ export class Shop {
       if (!need) continue;
       const met = state[id] >= need;
       if (!met) lacks.push(T.lacksOf[id]);
-      const source = sourceOf(id);
+      const here = sourceOf(id) === index;
+      // В первые секунды строки с этими очками ещё нет в списке: показывать нечего.
+      const known = !here || sceneAt(state, index).seen.includes(MAKERS[id]);
       setText(num, met ? short(need) : `${short(Math.floor(state[id]))} / ${short(need)}`);
-      go.hidden = who.hidden = met || source === index;
+      go.hidden = met || !known;
+      who.hidden = met || here;
+      el.classList.toggle('is-here', here);
       el.classList.toggle('is-met', met);
       el.classList.toggle('is-short', !met && enough);
-      el.disabled = source === index;
+      el.disabled = here && go.hidden;
     }
 
     this.goalJoke.hidden = !lacks.length || !enough;
@@ -323,7 +335,7 @@ export class Shop {
       setText(this.goalName, step ? step.name(REGION_TEXTS[B.REGIONS[state.regions]!.id]) : `${T.open} ${SCENE_TEXTS[index + 1]!.whom}`);
       setText(this.goalText, ready ? (step ?? enter).ready
         : enough ? T.lacks(lacks.join(` ${T.and} `))
-          : `${short(state.balance / unit(index))} / ${withUnit(cost.price, index)}`);
+          : outOf(state.balance / unit(index), cost.price, index));
     }
     const levels = legacyLevels(state, index);
     setText(this.note, levels ? `${T.legacy}: +${levels}% до кліку` : T.shop);

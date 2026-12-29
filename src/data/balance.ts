@@ -156,26 +156,27 @@ export const WEAR = { every: 2, loss: 0.3 } as const;
 export const REPAIR = { seconds: [5, 15, 45], mult: 2, lasts: 15 } as const;
 
 /** Сколько стоит открыть сцену. price — в единицах прошлой сцены, забирает весь баланс.
- *  Незламність и гідність нужны, но не тратятся. */
+ *  Незламність и гідність нужны, но не тратятся. Герой, у которого очки появились, сам же их и просит.
+ *  У Міндіча цена выросла меньше остальных: кто не берёт папок, иначе сидел бы у него 35 минут. */
 export const OPEN = {
-  arestovych: { price: 1500 },
-  zelensky: { price: 75_000 },
-  marathon: { price: 750_000 },
-  tck: { price: 3_750_000, nezlamnist: 80 },
-  partners: { price: 13_500_000, nezlamnist: 300, hidnist: 200 },
-  mindich: { price: 37_500_000, nezlamnist: 800, hidnist: 800 },
-  border: { price: 12_000_000, nezlamnist: 1500, hidnist: 1500 },
+  arestovych: { price: 15_000 },
+  zelensky: { price: 125_000 },
+  marathon: { price: 1_250_000, nezlamnist: 500 },
+  tck: { price: 6_250_000, nezlamnist: 1500, hidnist: 500 },
+  partners: { price: 22_500_000, nezlamnist: 3000, hidnist: 1000 },
+  mindich: { price: 62_500_000, nezlamnist: 5000, hidnist: 2000 },
+  border: { price: 15_000_000, nezlamnist: 8000, hidnist: 4000 },
 };
 
 /** Карта. Область стоит все три вида очков, и они тратятся. Гідності просят меньше: кто на каждую плёнку
  *  отвечал «це монтаж», иначе по полчаса ждал бы её одну. */
 export const REGIONS = [
-  { id: 'kharkiv', price: 560_000, nezlamnist: 600, hidnist: 600 },
-  { id: 'zaporizhzhia', price: 3_900_000, nezlamnist: 2000, hidnist: 1900 },
-  { id: 'kherson', price: 12_000_000, nezlamnist: 3500, hidnist: 3000 },
-  { id: 'donetsk', price: 27_000_000, nezlamnist: 5000, hidnist: 4100 },
-  { id: 'luhansk', price: 51_000_000, nezlamnist: 6500, hidnist: 5200 },
-  { id: 'crimea', price: 90_000_000, nezlamnist: 7800, hidnist: 6000 },
+  { id: 'kharkiv', price: 1_000_000, nezlamnist: 700, hidnist: 700 },
+  { id: 'zaporizhzhia', price: 6_500_000, nezlamnist: 2300, hidnist: 2100 },
+  { id: 'kherson', price: 20_000_000, nezlamnist: 4000, hidnist: 3300 },
+  { id: 'donetsk', price: 45_000_000, nezlamnist: 6000, hidnist: 4500 },
+  { id: 'luhansk', price: 85_000_000, nezlamnist: 7500, hidnist: 5700 },
+  { id: 'crimea', price: 150_000_000, nezlamnist: 9000, hidnist: 6500 },
 ] as const;
 export type RegionId = (typeof REGIONS)[number]['id'];
 /** Каждая область: во столько раз сильнее клик на карте. Прибавка делится на три шага поровну. */

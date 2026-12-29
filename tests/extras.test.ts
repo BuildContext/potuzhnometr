@@ -7,7 +7,7 @@ import { artsOf, decorOf, RUNGS, type Prop } from '../src/data/decor.ts';
 import { LORE, loreOf, PODIUM_LORE } from '../src/data/lore.ts';
 import { PODIUMS } from '../src/data/podiums.ts';
 import { CASH, gapOf, SAFE, SAFE_BITS, safeOf, SEALS } from '../src/data/safe.ts';
-import { SCENES } from '../src/data/scenes.ts';
+import { SCENES, type RowKind } from '../src/data/scenes.ts';
 import { CATCH_TEXTS, ENDING_TEXTS, FIELD_TEXTS, inSeason, isPromise, MEDAL_TEXTS, SCENE_TEXTS, SEASONS, STEP_TEXTS, T } from '../src/data/texts.ts';
 import { WORDS } from '../src/data/words.ts';
 import { buy, catchIt, click, offline, openingSummary, openNext, takeStep, tick } from '../src/game/actions.ts';
@@ -354,10 +354,13 @@ test('у каждого героя и образа есть части для а
   }
 });
 
+/** По уровню на каждую ступень, какие только бывают у вещей. */
+const GROWTH = [0, 1, 3, 5, 8, 12, 15, 18, 25, 40, 70, 100];
+
 test('вещи: каждая стоит на своём месте, купленное видно, на телефоне тоже', () => {
   for (const i of ALL) {
     let most = 0;
-    for (const lvl of [0, ...RUNGS]) {
+    for (const lvl of GROWTH) {
       const props = decorOf(grown(i, lvl), i);
       const name = `${IDS[i]} ${lvl}`;
       assert.equal(new Set(props.map(({ id }) => id)).size, props.length, `${name}: два одинаковых места`);
@@ -377,11 +380,30 @@ test('вещи: каждая стоит на своём месте, куплен
   }
 });
 
+test('вещи растут не сразу: на 5, 15 и 40 уровне, а в конце игры последняя ступень ближе', () => {
+  /** На каких уровнях строки меняется то, что стоит на сцене. */
+  const changes = (i: number, kind: RowKind): number[] => {
+    const seen = (lvl: number) => {
+      const s = upTo(D);
+      s.scenes[i]!.levels = { [kind]: lvl };
+      return decorOf(s, i).map(({ id, art }) => `${id} ${art}`).join();
+    };
+    return Array.from({ length: 100 }, (_, n) => n + 1).filter((lvl) => seen(lvl) !== seen(lvl - 1));
+  };
+  for (const [i, kind] of [[Z, 'click'], [Z, 'auto'], [Z, 'point'], [M, 'click'], [M, 'auto'], [M, 'volunteer'], [K, 'click'], [W, 'click']] as const) {
+    assert.deepEqual(changes(i, kind), RUNGS, `${IDS[i]}, ${kind}`);
+  }
+  // До сорокового уровня у Міндіча и на карте почти никто не доходит: последнюю картинку надо успеть увидеть.
+  for (const i of [N, D]) for (const kind of ['click', 'auto'] as const) assert.equal(changes(i, kind).at(-1), 25, `${IDS[i]}, ${kind}`);
+  // У крита уровней десять, и последняя ступень не дальше.
+  for (const i of ALL) assert.ok(Math.max(0, ...changes(i, 'crit')) <= B.CRIT.max, IDS[i]);
+});
+
 test('вещи: ступень меняет вещь, а не ставит вторую такую же', () => {
   // Повторяются нарочно: очередь бусов, одно лицо на всех экранах, «дуже» стопкой и зачинені двері.
   const many = new Set(['bus_front', 'host_head', 'plaque', 'exit_shut']);
   const screens: Record<string, (prop: Prop) => unknown> = { широкий: ({ at, table }) => at ?? table, телефон: ({ phone, perch, table }) => phone ?? perch ?? table };
-  for (const i of ALL) for (const lvl of [1, 5, 15, 100]) for (const [screen, seen] of Object.entries(screens)) {
+  for (const i of ALL) for (const lvl of GROWTH) for (const [screen, seen] of Object.entries(screens)) {
     const arts = decorOf(grown(i, lvl), i).filter(seen).map(({ art }) => art).filter((art) => !many.has(art));
     assert.equal(new Set(arts).size, arts.length, `${IDS[i]} ${lvl}, ${screen}: ${arts}`);
   }
@@ -434,7 +456,7 @@ test('подписи к вещам: на каждой сцене есть о ч�
   for (const i of ALL) {
     const { id, podium } = SCENES[i]!;
     // Стрелка — не вещь: она рассказывает то же, что фліпчарт.
-    const own = new Set([...(podium ? [PODIUM_LORE[podium]] : []), ...[0, ...RUNGS].flatMap((lvl) => decorOf(grown(i, lvl), i).flatMap(({ lore }) => lore ?? []))]);
+    const own = new Set([...(podium ? [PODIUM_LORE[podium]] : []), ...GROWTH.flatMap((lvl) => decorOf(grown(i, lvl), i).flatMap(({ lore }) => lore ?? []))]);
     assert.ok(own.size >= 2, `${id}: подписей ${own.size}`);
     own.forEach((lore) => used.add(lore));
   }
@@ -471,7 +493,7 @@ test('кордони: за каждую область на полке троф�
     assert.deepEqual(shelf.map(({ id, lore, tag }) => [id, !!lore, !!tag]), B.REGIONS.slice(0, n).map(({ id }) => [`trophy_${id}`, true, true]));
   }
   for (const id of ['beavers', 'tow', 'cotton']) {
-    const arts = [1, 5, 10, 15].map((lvl) => on(lvl, 0).filter((prop) => prop.id === id).map(({ art }) => art));
+    const arts = [5, 8, 15, 25].map((lvl) => on(lvl, 0).filter((prop) => prop.id === id).map(({ art }) => art));
     assert.ok(arts.every((list) => list.length === 1), `${id}: вещь одна`);
     assert.ok(new Set(arts.flat()).size >= 3, `${id}: ступени не отличаются`);
   }

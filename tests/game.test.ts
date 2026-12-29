@@ -18,14 +18,14 @@ import {
 import {
   autoIncome, autoRate, bonusSize, bulk, canOpenNext, canReachGoal, clickForce, FOLDER_SCENE, foldersEat, force, goalCost,
   hidnistRate, isMap, legacyLevels, maxLevel, needle, nextNeed, nezlamnistRate, pendingBonuses, price, scaleRange, scaleTop,
-  soften, totalAuto, unit, wearStage, worn,
+  soften, sourceOf, totalAuto, unit, wearStage, worn,
 } from '../src/game/economy.ts';
 import {
   answerEvent, answerQuiz, pickQuestion, possibleEvents, quizWaits, startEvent, tickEvents,
 } from '../src/game/events.ts';
 import { deserialize, serialize } from '../src/game/save.ts';
 import { newGame, type BonusId, type GameState } from '../src/game/state.ts';
-import { power, short, withUnit } from '../src/ui/format.ts';
+import { outOf, power, short, withUnit } from '../src/ui/format.ts';
 import { A, ALL, close, count, D, eventsOnly, IDS, K, M, N, P, pay, row, third, upTo, W, Z } from './help.ts';
 
 test('порядок сцен: разогрев с Патроном, в конце карта', () => {
@@ -473,21 +473,32 @@ test('на старой сцене можно докупать новыми де
   }
 });
 
-test('цели просят очки, но не забирают их: без незламності ТЦК не откроется', () => {
-  const s = upTo(M);
+test('цели просят очки, но не забирают их: без незламності телемарафон не откроется', () => {
+  const s = upTo(Z);
   s.balance = 1e30;
-  s.nezlamnist = B.OPEN.tck.nezlamnist - 1;
+  s.nezlamnist = B.OPEN.marathon.nezlamnist - 1;
   assert.equal(openNext(s), false);
-  s.nezlamnist = B.OPEN.tck.nezlamnist;
+  s.nezlamnist = B.OPEN.marathon.nezlamnist;
   assert.ok(openNext(s));
   assert.equal(s.balance, 0);
-  assert.equal(s.nezlamnist, B.OPEN.tck.nezlamnist);
-  // Партнёрам нужны оба вида очков.
+  assert.equal(s.nezlamnist, B.OPEN.marathon.nezlamnist);
+  // Дальше нужны оба вида очков.
   s.balance = 1e30;
   s.nezlamnist = 1e6;
   assert.equal(canReachGoal(s), false);
-  s.hidnist = B.OPEN.partners.hidnist;
+  s.hidnist = B.OPEN.tck.hidnist;
   assert.ok(openNext(s));
+});
+
+test('цели только растут: очки за переход не тратятся, и меньшая просьба исполнилась бы сама', () => {
+  const costs = SCENES.flatMap(({ next }) => next ?? []);
+  for (const id of ['nezlamnist', 'hidnist'] as const) {
+    const needs = costs.map((cost) => cost[id] ?? 0);
+    assert.deepEqual(needs, [...needs].sort((a, b) => a - b), id);
+    // Первым эти очки просит тот, у кого они появились: раньше их взять негде.
+    assert.equal(needs.findIndex((need) => need > 0), sourceOf(id), id);
+    assert.ok(B.REGIONS.every((region, i) => i === 0 || region[id] > B.REGIONS[i - 1]![id]), id);
+  }
 });
 
 test('карта: область возвращается за три шага, каждый просит своё, сдача остаётся', () => {
@@ -799,6 +810,13 @@ test('сила клика сразу в тысячах и миллионах', (
     [3e9, '3 млрд'], [7e12, '7 трлн'], [2e18, '2 квнтлн'], [5e21, '5 скстлн'],
   ] as [number, string][]).forEach(said);
   assert.equal(power(14_300, 1), '14,3к');
+});
+
+test('цель пишется без округления, накопленное с той же точностью', () => {
+  const said = (have: number, need: number) => outOf(have, need, Z).replaceAll('\u00a0', ' ');
+  assert.equal(said(1_241_000, 1_250_000), '1,24 млн / 1,25 млн мегапотуг');
+  assert.equal(said(14_800, 15_000), '14,8 тис. / 15 тис. мегапотуг');
+  assert.equal(said(7, 125_000), '7 / 125 тис. мегапотуг');
 });
 
 test('единицы не склоняются', () => {
