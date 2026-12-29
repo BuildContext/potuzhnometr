@@ -41,7 +41,7 @@ export const TAPES: Record<FolderKind, Card[]> = {
     },
     {
       title: 'Тенор, Рокет, Карлсон',
-      text: 'П’ятнадцять місяців, тисяча годин розмов. Імен майже немає, самі клички.',
+      text: 'П’ятнадцять місяців, тисячі годин записів. Імен майже немає, самі клички.',
       source: { name: 'Гордон', date: '10.11.2025', url: 'https://gordonua.com/ukr/news/politics/ne-khochetsja-pidozru-poluchat-nabu-i-sap-opriljudnili-audiozapisi-rozmov-u-spravi-pro-koruptsiju-v-enerhetitsi-1762844.html' },
     },
     {

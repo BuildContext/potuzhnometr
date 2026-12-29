@@ -7,7 +7,7 @@ import { CASES, HIMPROM_CARD, LEVER_CARDS, PETTY_CARDS, TAPES, type Card } from 
 import { MAP_REGIONS } from '../src/data/map.ts';
 import { QUESTIONS } from '../src/data/quotes.ts';
 import { isFolder, SCENES } from '../src/data/scenes.ts';
-import { bonusName, EVENT_TEXTS, isPromise, NEWS, REGION_TEXTS, SCENE_TEXTS, UNITS } from '../src/data/texts.ts';
+import { bonusName, EVENT_TEXTS, isPromise, NEWS, REGION_TEXTS, SCENE_TEXTS, T, UNITS } from '../src/data/texts.ts';
 import {
   age, buy, buyMany, canRepair, click, makeOffer, offline, openingSummary, openNext, repair, reveal, takeBonus, takeStep, tick,
 } from '../src/game/actions.ts';
@@ -40,8 +40,9 @@ test('порядок сцен: разогрев с Патроном, в конц
     for (const { kind } of scene.rows) assert.ok(texts.rows[kind]?.said.length, `${scene.id}: ${kind}`);
     assert.equal(count(scene.rows.map((r) => r.kind), 'click'), 1);
     assert.ok(UNITS[i] && B.SCENE_PRICE_MULT[scene.id]);
-    assert.ok(texts.phrases.length >= (isMap(i) ? 8 : 20) && texts.crit.length && texts.hello && texts.onBonus.length, scene.id);
-    assert.ok(isMap(i) || scene.silent || texts.onMap, `${scene.id}: есть что сказать у карты`);
+    // У карты на клики говорит гость, своих фраз у неё нет.
+    assert.ok((isMap(i) ? !texts.phrases.length : texts.phrases.length >= 20) && texts.crit.length && texts.hello && texts.onBonus.length, scene.id);
+    assert.ok(isMap(i) || scene.silent || texts.onMap?.length, `${scene.id}: есть что сказать у карты`);
     assert.ok(!scene.silent || !texts.onMap, `${scene.id}: у карты молчит`);
   });
 });
@@ -408,11 +409,24 @@ test('у каждой записи есть слова, и у каждых сл�
   assert.deepEqual(all.filter((f) => f.includes('_talk_')), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `partners_talk_${n}.m4a`));
   // Герой либо озвучен целиком, либо пока только бубнит.
   const voiced = SCENES.filter(({ id }) => files.some((f) => f.startsWith(`${id}_`)));
-  assert.deepEqual(voiced.map(({ id }) => id), ['patron', 'arestovych', 'zelensky', 'marathon', 'tck', 'partners']);
-  // У телемарафона и ТЦК своей заставки нет: на входе звучит любая из реплик.
-  const wanted = voiced.flatMap(({ id }) => [...(['marathon', 'tck'].includes(id) ? [] : ['intro']), ...SCENE_TEXTS[SCENES.findIndex((x) => x.id === id)]!.onBonus.map((_, n) => n + 1)].map((part) => `${id}_${part}.m4a`)).sort();
-  assert.deepEqual(files, wanted);
+  assert.deepEqual(voiced.map(({ id }) => id), ['patron', 'arestovych', 'zelensky', 'marathon', 'tck', 'partners', 'border']);
+  const wanted = voiced.flatMap(({ id }) => {
+    const { onBonus, onMap = [] } = SCENE_TEXTS[SCENES.findIndex((x) => x.id === id)]!;
+    // У телемарафона и ТЦК своей заставки нет: на входе звучит любая из реплик. У партнёра нет записи о карте.
+    const intro = ['marathon', 'tck'].includes(id) ? [] : ['intro'];
+    return [...intro, ...onBonus.map((_, n) => n + 1), ...(id === 'partners' ? [] : onMap.map((_, n) => `map_${n + 1}`))].map((part) => `${id}_${part}`);
+  });
+  // На карточках говорят навигатор и вокзал, в финале — навигатор.
+  const cards = Object.entries(REGION_TEXTS).filter(([, { by }]) => by).map(([id]) => `border_${id}`);
+  assert.deepEqual(files, [...wanted, ...cards, 'border_final'].map((name) => `${name}.m4a`).sort());
+  assert.ok(T.finalSaid && SCENE_TEXTS[D]!.by);
   assert.ok(isPromise('Потерпите 2-3 недели, максимум 5.') && isPromise('Ще 2-3 неділі.'));
+});
+
+test('слова у карты: о том, что ещё не вернули, гость молчит', () => {
+  const since = SCENE_TEXTS.filter(({ mapSince }) => mapSince);
+  assert.deepEqual(since.map(({ mapSince }) => mapSince), ['kherson']);
+  assert.ok(since.every(({ onMap, hello }) => onMap?.length && hello), 'до того он здоровается');
 });
 
 test('переход: баланс 0, новый герой с нуля, старый фармит и даёт спадок', () => {
@@ -719,8 +733,8 @@ test('сохранение с сайта до этого обновления: �
   Object.assign(now, { regions: 3, balance: 12 * unit(D), nezlamnist: 700, hidnist: 650 });
   now.cases.items = [{ kind: 'dynasty', status: 'seized' }, { kind: 'midas', status: 'montage' }];
   now.quiz.asked = ['a'];
-  const { step, season, medals, endings, ...rest } = now;
-  const { caught, ...timers } = now.timers;
+  const { step, season, medals, endings, lore, ...rest } = now;
+  const { caught, sapper, ...timers } = now.timers;
   const { flyIn, ...events } = now.events;
   const old = { ...rest, timers, events, stats: withoutNew(now.stats) };
   const read = (state: object) => deserialize(JSON.stringify({ savedAt: 0, state }), 0)!.state;
@@ -735,11 +749,11 @@ test('сохранение с сайта до этого обновления: �
 test('сохранение до «одного окна на несколько шкал»: счётчик окон и подсказка с нуля, остальное то же', () => {
   const now = third();
   now.scenes[Z]!.shifts = 7;
-  const { hinted, ...rest } = now;
+  const { hinted, lore, loreHinted, ...rest } = now;
   const old = { ...rest, scenes: now.scenes.map(({ offers, ...scene }) => scene) };
   const back = deserialize(JSON.stringify({ savedAt: 0, state: old }), 0)!.state;
   assert.deepEqual(back, now);
-  assert.deepEqual([back.hinted, back.scenes.map(({ offers }) => offers)], [false, [0, 0, 0]]);
+  assert.deepEqual([back.hinted, back.loreHinted, back.scenes.map(({ offers }) => offers)], [false, false, [0, 0, 0]]);
 });
 
 test('сохранение до ремонта: прибор целый, заплаток нет, взятое раньше на месте', () => {

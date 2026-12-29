@@ -7,11 +7,11 @@ import {
 } from '../game/actions.ts';
 import {
   autoRate, canOpenNext, canTakeStep, FOLDER_SCENE, force, goalCost, hasSomethingToBuy, isLast, isMap, needle,
-  pendingBonuses, scaleRange, soften, unit, wearStage, worn,
+  pendingBonuses, scaleRange, soften, unit, wearStage, worn, type Points,
 } from '../game/economy.ts';
 import { markEnding, newSeason } from '../game/endings.ts';
 import { answerEvent, tickEvents, type EventNews } from '../game/events.ts';
-import { clearField } from '../game/field.ts';
+import { clearField, foundAll } from '../game/field.ts';
 import { newMedals } from '../game/medals.ts';
 import { deserialize, SAVE_KEY, serialize } from '../game/save.ts';
 import { lastScene, level, newGame, sceneAt, type BonusId, type GameState, type Timers } from '../game/state.ts';
@@ -24,6 +24,7 @@ import { clock, comma, duration, percent, power, short, withUnit } from './forma
 import { Flyer } from './flyer.ts';
 import { Fx } from './fx.ts';
 import { Hud } from './hud.ts';
+import { LoreNote } from './lore.ts';
 import { Menu } from './menu.ts';
 import { Milestone } from './milestone.ts';
 import { Minefield } from './minefield.ts';
@@ -35,7 +36,7 @@ import { Shop } from './shop.ts';
 import { hushMumble, play, playVoice, soundAllowed, type VoiceEvent } from './sound.ts';
 import { Stage } from './stage.ts';
 import { Toast } from './toast.ts';
-import { canGreet, cast, chatter, cut, greet, reciting, sayLine, talking, voiceFrame } from './voice.ts';
+import { canGreet, cast, castGuest, chatter, cut, greet, noMouth, recite, reciting, sayLine, talking, voiceFrame } from './voice.ts';
 
 /** Заставка нового героя вступает после фанфар, мс. */
 const AFTER_FANFARE = 1200;
@@ -58,6 +59,7 @@ const TIMED: { id: keyof Timers; icon: string; mult: number; word?: string }[] =
   { id: 'caught', icon: 'fly_jar', mult: B.CATCH.mult, word: T.caught },
   { id: 'victory', icon: 'event_news', mult: B.NEWS.mult },
   { id: 'shashlyk', icon: 'event_shashlyk', mult: B.SHASHLYK.mult },
+  { id: 'sapper', icon: 'mine_found', mult: B.FIELD.mult },
   { id: 'himprom', icon: 'case_himprom', mult: B.HIMPROM.mult },
   { id: 'pause', icon: 'lever_pause', mult: B.PAUSE.mult },
   { id: 'blackout', icon: 'event_blackout', mult: 0 },
@@ -65,7 +67,8 @@ const TIMED: { id: keyof Timers; icon: string; mult: number; word?: string }[] =
 
 export class App {
   state: GameState;
-  private stage = new Stage();
+  /** Открыта ради расстановки вещей в ?dev, src/ui/place.ts. */
+  readonly stage = new Stage();
   private fx = new Fx();
   private curtain = new Curtain();
   private milestone = new Milestone();
@@ -103,6 +106,8 @@ export class App {
     save: () => this.save(),
   });
   private toast = new Toast((yes, el) => this.answer(yes, el));
+  /** Листок у вещи, на которую нажали: откуда шутка. */
+  private lore = new LoreNote(this.stage, (id) => { if (!this.state.lore.includes(id)) this.state.lore.push(id); });
   private wrench = new RepairButton(() => this.repair());
   /** Что экран уже показал: сколько вышло плёнок и действовал ли закон. */
   private tapes: number;
@@ -123,12 +128,16 @@ export class App {
   private digitAt = -Infinity;
   private lastPhrase = -Infinity;
   private lastShout = -Infinity;
-  /** Реплика, которая ждёт, пока дочитают прошлую. */
-  private waiting: { text: string; event: VoiceEvent } | null = null;
+  /** Реплика, которая ждёт, пока дочитают прошлую. clip — её запись. */
+  private waiting: { text: string; event: VoiceEvent; clip?: string } | null = null;
+  /** Слова навигатора в окне бонуса, пока гость у карты договаривает. */
+  private queued: (() => void) | null = null;
   private untilPhrase = 0;
-  /** У карты за трибуной по очереди все, кого игрок открыл. round — который раз по кругу. */
+  /** У карты за трибуной по очереди все, кого игрок открыл. turns — сколько раз каждый там уже говорил. */
   private guest = 0;
-  private round = 0;
+  private turns: number[] = [];
+  /** Кто выходит к карте вне очереди: вернулась область, о которой ему есть что сказать. −1 — никто. */
+  private called = -1;
   private guestAt = Infinity;
   private bag: string[] = [];
   private said = '';
@@ -153,7 +162,7 @@ export class App {
         else if (this.state.regions < B.REGIONS.length) this.takeStep();
         else this.finale(true);
       },
-      goTo: (index) => this.goTo(Math.min(index, lastScene(this.state))),
+      goTo: (index, points) => this.goTo(Math.min(index, lastScene(this.state)), points),
     });
     this.bonus = new BonusPopup((id, el) => this.takeBonus(id, el));
     this.tab = h('button', {
@@ -164,13 +173,14 @@ export class App {
     this.menu = new Menu(() => this.restart(newGame()), () => this.desk.sources(), () => this.desk.medals());
     this.stage.buffs.append(this.rush, this.fresh, ...this.timed.map(({ el }) => el), this.sale, this.still, this.shame);
     this.stage.side.append(this.desk.tray);
-    this.stage.add(this.wrench.el, this.flyer.el, this.desk.levers, this.toast.el);
+    this.stage.add(this.wrench.el, this.flyer.el, this.desk.levers, this.lore.ask, this.lore.el, this.toast.el);
     root.append(this.stage.el, this.hud.el, this.menu.el, this.panel, this.bonus.el, this.desk.paper.el, this.field.el, this.milestone.el, this.fx.el, this.curtain.el);
 
     this.listen();
     if (saved && saved.away > 60) this.wokeUp(saved.away);
     this.showScene();
-    this.tell(this.words(this.state.view).hello);
+    const { hello, by } = this.words(this.state.view);
+    this.tell(hello, by);
     void soundAllowed.then(() => this.meet());
     this.hints();
     this.finale();
@@ -314,44 +324,59 @@ export class App {
     if (crit || this.waiting || now - this.lastPhrase < B.SPEECH_HOLD_MS || (fast && this.untilPhrase > 0)) return;
     this.untilPhrase = 4 + Math.floor(Math.random() * 3);
     if (!this.bag.length) {
-      const { view } = this.state;
-      const shuffled = (index: number) => [...this.words(index).phrases].sort(() => Math.random() - 0.5);
-      // Гость у карты говорит и о ней, и своё.
-      this.bag = isMap(view) ? [...shuffled(view).slice(0, 4), ...shuffled(this.speaker).slice(0, 4)].sort(() => Math.random() - 0.5) : shuffled(view);
+      this.bag = [...this.words(this.speaker).phrases].sort(() => Math.random() - 0.5);
       // Новый круг не должен начаться с только что сказанного.
       if (this.bag.at(-1) === this.said) this.bag.reverse();
     }
     this.say(this.bag.pop()!, 'phrase');
   }
 
-  /** Прошлая реплика держится не меньше SPEECH_HOLD_MS. Новая ждёт своей очереди, и ждёт только последняя. */
-  private say(text: string, event: VoiceEvent): void {
+  /** Прошлая реплика держится не меньше SPEECH_HOLD_MS. Новая ждёт своей очереди, и ждёт только последняя, но записанную
+   *  слова без записи не вытесняют. */
+  private say(text: string, event: VoiceEvent, clip?: string): void {
     if (!text || this.silent) return;
-    if (performance.now() - this.lastPhrase < B.SPEECH_HOLD_MS || reciting()) { this.waiting = { text, event }; return; }
+    if (performance.now() - this.lastPhrase < B.SPEECH_HOLD_MS || reciting()) {
+      if (clip || !this.waiting?.clip) this.waiting = { text, event, clip };
+      return;
+    }
     this.tell(text);
-    this.speak(event, text);
+    if (!clip || !recite(clip, this.stage.hero.mouth)) this.speak(event, text);
   }
 
-  /** Слова в облачко сразу, без очереди и бубнежа. */
-  private tell(words: string): void {
+  /** Слова в облачко сразу, без очереди и бубнежа. by — говорит не герой, а эта вещь. */
+  private tell(words: string, by?: string): void {
     const text = inSeason(words, this.state.season);
     this.waiting = null;
     this.said = words;
     this.lastPhrase = performance.now();
     if (isPromise(text)) this.state.stats.promises++;
     // На секунду дольше паузы: пока игрок кликает, фраза сменяется новой, а облачко не мигает.
-    this.stage.say(text, B.SPEECH_HOLD_MS / 1000 + 1);
+    this.stage.say(text, B.SPEECH_HOLD_MS / 1000 + 1, by);
   }
 
   /** Первое касание: звук разрешён, герой здоровается. А если касание пришлось на попап, его реплику не перебивает. */
   private meet(): void {
     if (this.met) return;
     this.met = true;
-    if (!this.paused) this.introduce();
+    if (this.paused) return;
+    // Слова приветствия уже стоят в облачке: без записи повторять их незачем.
+    if (isMap(this.state.view)) this.introduce(); else this.greets();
   }
 
-  /** Герой вышел к игроку: звучит его заставка, а нет её — любая из реплик. false — записей нет или звук выключен. */
-  private introduce(): boolean {
+  /** Сцена открылась: герой здоровается, а карту открывает навигатор. */
+  private introduce(): void {
+    const { view } = this.state;
+    const { hello, by } = this.words(view);
+    if (!isMap(view)) { if (!this.greets()) this.say(hello, 'hello'); return; }
+    if (this.silent) return;
+    this.tell(hello, by);
+    sayLine(view, 'intro', noMouth);
+    // Договорил — слово берёт гость.
+    this.guestSpeaks();
+  }
+
+  /** Звучит заставка героя, а нет её — любая из реплик. false — записей нет или звук выключен. */
+  private greets(): boolean {
     const said = this.silent ? null : greet(this.speaker, this.nextLine(this.speaker), this.stage.hero.mouth);
     if (!said) return false;
     const { hello, onBonus } = this.words(this.speaker);
@@ -371,23 +396,45 @@ export class App {
 
   /** Кто выйдет к карте следующим. Кто речей не произносит, у карты не выступает. */
   private get guestNext(): number {
+    if (this.called >= 0) return this.called;
     let next = this.guest;
     do next = (next + 1) % lastScene(this.state); while (SCENES[next]!.silent);
     return next;
   }
 
-  /** К карте выходит следующий, как только приедут его картинки. Заставку и слова о карте говорит через раз. */
+  /** К карте выходит следующий, как только приедут его картинки. */
   private nextGuest(): void {
     const next = this.guestNext;
     if (!isHere(this.partsAt(next)) && performance.now() < this.guestAt + GUEST_LATE_MS) return;
-    if (next <= this.guest) this.round++;
+    // Позвали из-за области: с неё и начинает.
+    if (next === this.called) this.turns[next] = 0;
+    this.called = -1;
     this.guest = next;
     this.guestAt = performance.now() + GUEST_MS;
     this.bag = [];
-    cast(this.speaker, this.nextLine(this.speaker));
+    this.castVoices();
     if (this.stage.dress(this.who, this.look())) this.stage.hero.enter();
     this.callGuest();
-    if (this.round % 2 || !this.introduce()) this.say(sceneText(this.speaker).onMap ?? '', 'hello');
+    this.guestSpeaks();
+  }
+
+  /** Гость говорит по кругу всё, что у него есть о карте, а потом здоровается. О том, что ещё не вернули, молчит. */
+  private guestSpeaks(): void {
+    const { guest, turns } = this;
+    const { onMap = [], mapSince, hello } = this.words(guest);
+    const lines = !mapSince || this.state.regions > B.REGIONS.findIndex(({ id }) => id === mapSince) ? onMap : [];
+    const turn = turns[guest] ?? 0;
+    turns[guest] = turn + 1;
+    const n = turn % (lines.length + 1);
+    if (n < lines.length) this.say(lines[n]!, 'hello', `${SCENES[guest]!.id}_map_${n + 1}`);
+    else if (!this.greets()) this.say(hello, 'hello');
+  }
+
+  /** Чьи записи качать первыми. */
+  private castVoices(): void {
+    const { view } = this.state;
+    if (isMap(view)) castGuest(view, this.guest, this.guestNext);
+    else cast(view, this.nextLine(view));
   }
 
   /** Следующего гостя везут, пока говорит нынешний. */
@@ -461,16 +508,24 @@ export class App {
     const { state, bonus } = this;
     if (this.paused || this.curtain.active || this.heading >= 0 || document.querySelector('.away')) return;
     if (!makeOffer(state, state.view, Math.random)) return;
-    const lines = this.words(state.view).onBonus;
+    const { onBonus: lines, by } = this.words(state.view);
     const n = this.nextLine(state.view) - 1;
     sceneAt(state, state.view).offers++;
-    bonus.show(state, state.view, this.who, lines[n]);
+    bonus.show(state, state.view, this.who, lines[n], by);
     this.block(true);
-    if (!lines[n]) return;
-    this.tell(lines[n]);
-    const mouth = (open: boolean) => { bonus.mouth(open); this.stage.hero.mouth(open); };
-    // Записи пока нет — герой бубнит.
-    if (!sayLine(state.view, n + 1, mouth)) playVoice('hello', this.who, lines[n], mouth);
+    const line = lines[n];
+    if (!line) return;
+    const speak = () => {
+      // Гость у карты ещё не сказал своё: скажет, когда окно закроют.
+      const next = this.waiting?.clip ? this.waiting : null;
+      this.tell(line, by);
+      this.waiting = next;
+      const mouth = by ? noMouth : (open: boolean) => { bonus.mouth(open); this.stage.hero.mouth(open); };
+      // Записи пока нет — герой бубнит, а навигатор молчит.
+      if (!sayLine(state.view, n + 1, mouth) && !by) playVoice('hello', this.who, line, mouth);
+    };
+    // Того, кто у карты уже говорит, окно не ждёт, но и не обрывает.
+    if (by && reciting()) this.queued = speak; else speak();
   }
 
   /** Открыт попап бонуса, бумажка, поле, карточка области или финал. */
@@ -482,6 +537,7 @@ export class App {
   private block(on: boolean): void {
     for (const el of [this.stage.el, this.hud.el, this.menu.el, this.panel]) el.inert = on;
     if (!on) return;
+    this.lore.hide();
     this.head(-1);
     this.stage.gauge.press(false);
     // Числа лежат на холсте поверх всего: на карточке им делать нечего.
@@ -535,6 +591,7 @@ export class App {
   private showScene(): void {
     const { state } = this;
     this.shownView = state.view;
+    this.lore.hide();
     this.head(-1);
     this.guestAt = isMap(state.view) ? performance.now() + GUEST_MS : Infinity;
     this.stage.setScene(state.view, this.who, this.look());
@@ -543,7 +600,7 @@ export class App {
     if (isMap(state.view)) this.field.prepare();
     // За завесой прежняя музыка только стихает, новая вступит вместе с героем.
     if (!this.curtain.active) tune(state.view);
-    cast(this.speaker, this.nextLine(this.speaker));
+    this.castVoices();
     this.introAt = Infinity;
     this.bag = [];
     this.waiting = null;
@@ -566,15 +623,18 @@ export class App {
     this.hud.wait(index);
   }
 
-  /** Сцена меняется целиком и только когда готова: до этого стоит прежняя, и в неё можно играть. */
-  private goTo(index: number): void {
+  /** Сцена меняется целиком и только когда готова: до этого стоит прежняя, и в неё можно играть.
+   *  points — идём за этими очками: строка, которая их приносит, будет подсвечена. */
+  private goTo(index: number, points?: Points): void {
     const { state } = this;
     if (index > lastScene(state) || this.curtain.active) return;
     this.head(index === state.view ? -1 : index);
     if (this.heading < 0) return;
     void this.fetch(index).then(() => {
       // Пока ехали, игрок передумал, открыл карточку или нового героя.
-      if (this.heading === index) this.arrive(index);
+      if (this.heading !== index) return;
+      this.arrive(index);
+      if (points) this.shop.want(state, points);
     });
   }
 
@@ -586,7 +646,9 @@ export class App {
     replay(this.stage.el, back ? 'from-left' : 'from-right');
     play('reveal');
     const lines = sceneText(index).back;
-    if (!this.introduce() && lines.length) this.say(pick(lines), 'hello');
+    // К карте вернулись: маршрут уже построен, говорит тот, кто у неё стоит.
+    if (isMap(index)) this.guestSpeaks();
+    else if (!this.greets() && lines.length) this.say(pick(lines), 'hello');
     if (index < lastScene(state)) this.untip();
   }
 
@@ -594,6 +656,7 @@ export class App {
     const { state } = this;
     if (!canOpenNext(state) || this.curtain.active) return;
     const from = state.view;
+    this.lore.hide();
     this.stage.hero.laugh(900);
     cut();
     hush();
@@ -611,7 +674,7 @@ export class App {
         this.introAt = performance.now() + AFTER_FANFARE;
         // До заставки герой молчит.
         this.lastPhrase = performance.now();
-      } else this.say(this.words(state.view).hello, 'hello');
+      } else this.introduce();
       this.tipAfter = state.stats.seconds + 25;
     });
   }
@@ -620,7 +683,8 @@ export class App {
   private takeStep(): void {
     const { state } = this;
     if (this.paused || this.curtain.active || !canTakeStep(state)) return;
-    const { title } = REGION_TEXTS[B.REGIONS[state.regions]!.id];
+    const { id } = B.REGIONS[state.regions]!;
+    const { title, by } = REGION_TEXTS[id];
     const step = takeStep(state)!;
     this.save();
     cut();
@@ -633,19 +697,32 @@ export class App {
         const { points } = clearField(state, field);
         this.resume();
         this.stepDone('mine_found', step, title, points);
+        if (foundAll(field)) this.tripled();
       });
       return;
     }
-    play('fanfare');
+    // Последнюю область объявляет вокзал, у него вместо фанфар свой сигнал.
+    play(step === 'train' && by === 'horn' ? 'chime' : 'fanfare');
     this.fx.confetti(PARTY);
     if (step === 'light') { this.stage.blast(); this.stepDone('map_light', step, title, 0); return; }
     this.block(true);
+    // Область дома: слово берёт следующий, а если о ней есть кому сказать, то он.
+    this.called = SCENE_TEXTS.findIndex(({ mapSince }) => mapSince === id);
+    this.callGuest();
     this.milestone.region(state, () => {
       this.resume();
-      // Область дома: слово берёт следующий.
       this.guestAt = performance.now();
       this.finale();
     });
+  }
+
+  /** Все мины нашёл игрок: минуту доход втрое больше. */
+  private tripled(): void {
+    const box = this.stage.gauge.el.getBoundingClientRect();
+    play('full');
+    this.fx.burst(box.left + box.width / 2, box.top + box.height * 0.3, 34, PARTY, 1.3);
+    this.stage.announce(T.tripled(B.FIELD.mult));
+    this.stage.hero.jump(0.7);
   }
 
   /** Полоска после шага: что готово и что осталось. */
@@ -739,6 +816,7 @@ export class App {
   private hold(on: boolean): void {
     this.stage.silence(on);
     if (!on) return;
+    this.lore.hide();
     this.waiting = null;
     cut();
     hushMumble();
@@ -829,6 +907,12 @@ export class App {
     if (now > this.introAt) { this.introAt = Infinity; this.introduce(); }
     voiceFrame();
     if (reciting()) stage.holdWords();
+    else if (this.queued) {
+      const speak = this.queued;
+      this.queued = null;
+      // Окно закрыли раньше, чем гость договорил, — слова навигатора опоздали.
+      if (this.bonus.open) speak();
+    }
     stage.frame(dt, now / 1000);
     this.hud.frame(state, dt);
     this.fx.frame(dt);
@@ -840,8 +924,9 @@ export class App {
     if (!this.paused && !this.silent) {
       if (now > this.guestAt && !this.curtain.active && !talking()) this.nextGuest();
       if (pending > this.wasPending && isLast(state, i)) this.scaleFilled();
-      if (this.waiting) this.say(this.waiting.text, this.waiting.event);
-      if (pending > 0 && performance.now() > this.offerAt) this.offerBonus();
+      if (this.waiting) this.say(this.waiting.text, this.waiting.event, this.waiting.clip);
+      // Игрок читает подпись к вещи: окно подождёт.
+      if (pending > 0 && performance.now() > this.offerAt && !this.lore.open) this.offerBonus();
     }
     this.wasPending = pending;
     this.slowIn -= dt;
@@ -856,7 +941,7 @@ export class App {
     this.stage.hero.jump();
     this.stage.hero.laugh(800);
     this.fx.burst(box.left + box.width / 2, box.top + box.height * 0.3, 30, SPARKS, 1.2);
-    this.offerAt = performance.now() + 380;
+    this.offerAt = performance.now() + B.BONUS_AFTER_MS;
   }
 
   /** Автофарм виден: герой сам «нажимает» прибор, из него вылетают числа поменьше. */
@@ -871,8 +956,8 @@ export class App {
     this.autoShown = 0.28;
     const box = this.stage.gauge.el.getBoundingClientRect();
     const side = Math.random() < 0.5 ? 0.08 : 0.92;
-    // Холст с числами лежит поверх попапа: на карточки они сыпаться не должны.
-    if (!this.paused) this.fx.word(box.left + box.width * side, box.top + box.height * 0.35, `+${power(force(state, i) * unit(i))}`, innerWidth < 700 ? 15 : 19, '#d9cf9a');
+    // Холст с числами лежит поверх попапа и листка: на их слова они сыпаться не должны.
+    if (!this.paused && !this.lore.open) this.fx.word(box.left + box.width * side, box.top + box.height * 0.35, `+${power(force(state, i) * unit(i))}`, innerWidth < 700 ? 15 : 19, '#d9cf9a');
     this.stage.gauge.kick(0.28);
     this.stage.hero.strike(0.45);
     this.stage.raise(0.3);
@@ -912,6 +997,8 @@ export class App {
     if (isMap(i)) this.stage.map.update(state.regions, state.step);
     this.furnish();
     if (!this.paused && !this.curtain.active && !this.silent) this.medals();
+    // Первые покупки важнее подписей: до них значка «?» нет.
+    this.lore.update(state, !this.paused && !this.curtain.active && !this.silent && state.stats.buys > 2);
     const can = this.shop.canBuyCount();
     setText(this.tabCount, can ? String(can) : '');
   }
@@ -982,8 +1069,11 @@ export class App {
     this.save();
     this.shop.rebuild();
     this.untip();
+    this.guest = 0;
+    this.turns = [];
+    this.called = -1;
     this.showScene();
-    if (!this.introduce()) this.say(sceneText(0).hello, 'hello');
+    this.introduce();
   }
 
   private wokeUp(seconds: number): void {
@@ -1017,13 +1107,14 @@ export class App {
     this.state.hidnist = Math.max(this.state.hidnist, cost.hidnist ?? 0);
   }
 
-  /** Для панели ?dev: сразу следующий герой, без накопления и завесы. */
+  /** Для панели ?dev: сразу следующий герой, без накопления и завесы. Здоровается, как в игре. */
   debugHero(): void {
     if (this.paused || this.curtain.active) return;
     this.debugGoal();
     if (!openNext(this.state)) return;
     this.save();
     this.showScene();
+    this.introAt = performance.now() + AFTER_FANFARE;
   }
 
   /** Для панели ?dev: событие, подарок, викторина, плёнка и мелкая папка приходят сразу, рычаг перезаряжен. */

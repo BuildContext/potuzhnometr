@@ -1,5 +1,6 @@
 // Центр экрана: фон, вещи вокруг героя, сам герой за трибуной, облачко с фразой и прибор.
 import { arrowOf, artsOf, decorOf } from '../data/decor.ts';
+import { PODIUM_LORE, type LoreId } from '../data/lore.ts';
 import { safeOf } from '../data/safe.ts';
 import { SCENES } from '../data/scenes.ts';
 import { CARDBOARD } from '../data/texts.ts';
@@ -7,9 +8,10 @@ import { isMap, wearStage } from '../game/economy.ts';
 import { sceneAt, type GameState } from '../game/state.ts';
 import { Arrow } from './arrow.ts';
 import { art, heroOf, lookOf } from './art.ts';
-import { Decor } from './decor.ts';
+import { Decor, type Shown } from './decor.ts';
 import { calm, h, replay, unbroken } from './dom.ts';
 import { Gauge } from './gauge.ts';
+import { painted, type Layer } from './hit.ts';
 import { MAP_ARTS, MapView } from './map.ts';
 import { Podium } from './podium.ts';
 import { Crew, isPair, partsOf } from './puppet.ts';
@@ -53,7 +55,8 @@ export class Stage {
   /** Видна только на последней сцене. */
   readonly map = new MapView();
   readonly el: HTMLElement;
-  private play: HTMLElement;
+  /** Всё, что стоит на сцене. */
+  readonly play: HTMLElement;
   private banner = h('div', { class: 'banner', 'aria-hidden': 'true' });
   private bg = h('img', { class: 'stage__bg', alt: '', draggable: 'false', decoding: 'sync' });
   private rays = h('div', { class: 'stage__rays' });
@@ -80,14 +83,16 @@ export class Stage {
   /** Героя на сцене ещё нет: картинки едут. */
   private away = false;
   private words = h('span');
-  private bubble = h('div', { class: 'bubble' }, this.words);
+  /** Чьи слова в облачке, если говорит не герой: у карты это навигатор. */
+  private by = h('img', { class: 'bubble__by', alt: '', draggable: 'false', hidden: true });
+  private bubble = h('div', { class: 'bubble' }, this.by, this.words);
   private bubbleUntil = 0;
   private heat = 0;
   private heatShown = 0;
 
   constructor() {
     this.play = h('div', { class: 'play' },
-      this.decor.back, this.arrow.el, this.signs, ...this.hero.els, this.decor.front, this.podium.el, this.arrow.front, this.safe.el, this.stand, this.boom,
+      this.decor.planes.back, this.arrow.el, this.signs, ...this.hero.els, this.decor.planes.front, this.podium.el, this.arrow.front, this.safe.el, this.stand, this.boom, this.decor.planes.near,
       h('div', { class: 'dark' }), this.candle, h('div', { class: 'aura' }),
       this.gauge.el, this.banner, this.bubble, this.hint, this.side);
     this.el = h('section', { class: 'stage' }, this.bg, h('div', { class: 'stage__map' }, this.map.el), this.rays, this.play);
@@ -135,7 +140,10 @@ export class Stage {
     else if (podium) this.place(this.podium.el, this.stands, () => this.podium.put(podium));
     this.gauge.dress(scene.id);
     this.play.dataset.look = look;
-    this.show(isHere(this.cast(hero, look)));
+    const here = isHere(this.cast(hero, look));
+    this.show(here);
+    // Герой тот же, а новая трибуна ещё едет: он уходит и выйдет вместе с ней. То же, если одеться он ещё не успел.
+    if (!here || this.hero.look !== look) this.wearing = '';
     this.dress(hero, look);
     this.hero.enter();
     this.bubbleUntil = 0;
@@ -199,6 +207,29 @@ export class Stage {
     return [...(safe ? this.safe.set(safe, moved) : []), ...this.decor.update(view, decorOf(state, view))];
   }
 
+  /** Меняется, когда на сцене встало что-то новое или вышел другой герой. */
+  get scenery(): string { return `${this.furnished}${this.wearing}${this.away}${this.decor.key}`; }
+
+  /** Для расстановки в ?dev. */
+  get things(): Shown[] { return this.decor.things; }
+
+  /** Что нарисовано на сцене, сверху вниз: по этому списку ищут, на что нажали. Герой молчит, но то, что за ним, закрывает. */
+  layers(): Layer[] {
+    const picture = (el: HTMLElement, lore?: LoreId): Layer => {
+      const imgs = el.classList.contains('is-away') ? [] : [...el.querySelectorAll('img')];
+      return { el, lore, hit: (x, y) => imgs.some((img) => painted(img, x, y)) };
+    };
+    const podium = SCENES[this.furnished]?.podium;
+    return [
+      ...this.decor.layers('near'),
+      ...(podium ? [picture(podium === 'safe' ? this.safe.el : this.podium.el, PODIUM_LORE[podium])] : []),
+      ...this.decor.layers('front'),
+      ...this.hero.els.map((el) => picture(el)),
+      ...(this.arrow.on ? [{ el: this.arrow.el, lore: 'weeks' as const, hit: (x: number, y: number) => this.arrow.hit(x, y) }] : []),
+      ...this.decor.layers('back'),
+    ];
+  }
+
   /** Герой переодевается, когда все картинки нового образа на месте, а до этого стоит как стоял.
    *  true — уже переоделся. Двоим нужно больше места, это решают стили по data-look. */
   dress(hero: string, look: string): boolean {
@@ -211,16 +242,21 @@ export class Stage {
     };
     const parts = this.cast(hero, look);
     if (isHere(parts)) { wear(); return true; }
-    void this.bring(parts, () => look === this.wearing, () => { wear(); this.hero.enter(); });
+    const { stands } = this;
+    void this.bring(parts, () => look === this.wearing && stands === this.stands, () => { wear(); this.hero.enter(); });
     return false;
   }
 
-  say(text: string, seconds = 2.6): void {
+  /** by — кто говорит, если не герой: его картинка встаёт в облачко, а хвостик пропадает. */
+  say(text: string, seconds = 2.6, by = ''): void {
     this.words.replaceChildren(...unbroken(text));
+    this.by.hidden = !by;
+    if (by) this.by.src = art(by);
+    this.bubble.classList.toggle('is-radio', !!by);
     // Длинная реплика мельче, иначе облачко на телефоне дорастает до таймера.
     this.bubble.classList.toggle('is-long', text.length > LONG);
     this.bubbleUntil = performance.now() + seconds * 1000;
-    this.bubble.dataset.who = this.hero.turn();
+    if (!by) this.bubble.dataset.who = this.hero.turn();
     this.bubble.classList.add('is-on');
     replay(this.bubble, 'is-pop');
   }
@@ -244,8 +280,9 @@ export class Stage {
       JOLT.map(([x, y]) => ({ translate: `calc(${from} + ${x}px) ${y}px` })), { duration: 240 });
     for (const el of [this.podium.el, this.arrow.front, this.safe.el, this.stand, this.boom, this.gauge.el, ...this.hero.els]) push(el);
     this.safe.shudder();
-    // Что стоит на крышке, едет вместе с ней. Эти вещи и так сдвинуты на полширины влево.
-    for (const el of this.decor.front.querySelectorAll('.prop--table')) push(el, '-50%');
+    // Что стоит на трибуне, едет вместе с ней. Эти вещи и так сдвинуты на полширины влево.
+    const { front, near } = this.decor.planes;
+    for (const el of [...front.children, ...(this.podium.el.hidden ? [] : near.children)]) push(el, '-50%');
   }
 
   /** Быстрые клики разогревают сцену: прибор светится, фон чуть наезжает. */

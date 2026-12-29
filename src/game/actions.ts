@@ -113,6 +113,7 @@ export function buy(state: GameState, index: number, row: RowDef): boolean {
   state.balance -= price(state, index, row) * unit(index);
   scene.levels[row.kind] = level(scene, row.kind) + 1;
   addCase(state, row.kind);
+  if (row.kind === 'concern') state.stats.worriedAt = state.stats.seconds;
   if (scene.sale > 0) scene.sale--;
   state.stats.buys++;
   return true;

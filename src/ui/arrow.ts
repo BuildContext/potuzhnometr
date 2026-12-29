@@ -22,6 +22,8 @@ const TALL: Route = [[], [], [], [[60, -585]], [[260, -520], [330, -585], [440, 
 
 /** Быстрота маркера, точек в секунду. */
 const SPEED = 620;
+/** Ближе этого к линии — попал в неё, точек. */
+const NEAR = 24;
 const tall = matchMedia('(max-aspect-ratio: 9/10)');
 const canvas = (more = '') => svg(`<svg class="arrow ${more}" viewBox="-800 -620 1600 1000" aria-hidden="true"><path class="arrow__line"/><path class="arrow__tip" d="M-40 -30 L0 0 L-40 30"/></svg>`);
 
@@ -83,6 +85,27 @@ export class Arrow {
     this.rung = rung;
     for (const el of [this.el, this.front]) el.classList.toggle('is-off', rung === 0);
     if (jump) this.jump();
+  }
+
+  /** Есть ли она на этой сцене. */
+  get on(): boolean { return this.rung > 0; }
+
+  /** Попали ли в нарисованную часть. Линия тонкая, поэтому чуть рядом тоже считается. */
+  hit(x: number, y: number): boolean {
+    const wall = this.el.getBoundingClientRect();
+    if (!this.on || !wall.width) return false;
+    const [px, py] = [((x - wall.left) / wall.width) * 1600 - 800, ((y - wall.top) / wall.width) * 1600 - 620];
+    let left = this.length;
+    let [ax, ay] = this.points[0]!;
+    for (const [bx, by] of this.points.slice(1)) {
+      if (left <= 0) break;
+      const size = Math.hypot(bx - ax, by - ay) || 1;
+      const along = Math.max(0, Math.min(size, left, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / size));
+      if (Math.hypot(px - ax - ((bx - ax) * along) / size, py - ay - ((by - ay) * along) / size) < NEAR) return true;
+      [ax, ay] = [bx, by];
+      left -= size;
+    }
+    return false;
   }
 
   private jump(): void {

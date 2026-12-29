@@ -73,9 +73,9 @@ export class BonusPopup {
     // Попап встаёт прямо под палец. Касание там же, где только что строчили, — это инерция:
     // оно отодвигает разблокировку. Касание в другом месте просто ждёт её конца.
     this.el.addEventListener('pointerdown', (e) => {
+      if (inside(this.zone, e)) this.hold();
       this.armed = !this.locked;
       if (this.armed) this.zone = spot(e);
-      else if (!this.swapping && inside(this.zone, e)) this.lock();
     }, true);
   }
 
@@ -88,13 +88,18 @@ export class BonusPopup {
     const gap = now - this.pressedAt;
     this.pressedAt = now;
     // Растёт сразу, спадает постепенно: важен самый длинный из недавних промежутков.
-    if (gap < B.BONUS_LOCK_MAX_MS) this.pace = Math.max(gap, this.pace * 0.8 + gap * 0.2);
+    if (gap < B.BONUS_GAP_MS) this.pace = Math.max(gap, this.pace * 0.8 + gap * 0.2);
     if (e) this.zone = spot(e);
   }
 
-  /** Держит карточки запертыми заново: пробел по инерции или только что закрытое окно сверху. */
+  /** Нажатие по инерции или только что закрытое окно сверху: карточки заперты заново. Инерция — это пока заперто,
+   *  а у того, кто кликает редко, и сразу после, если нажал в прежнем ритме. */
   hold(always = false): void {
-    if (this.shown && (always || (this.locked && !this.swapping))) this.lock();
+    if (!this.shown) return;
+    const now = performance.now();
+    const inertia = !this.swapping && (this.locked || now - this.pressedAt < this.pace * B.BONUS_INERTIA);
+    if (inertia) this.pressedAt = now;
+    if (inertia || always) this.lock();
   }
 
   private lock(): void {
@@ -113,9 +118,10 @@ export class BonusPopup {
     this.lips.style.opacity = open ? '1' : '0';
   }
 
-  /** hero — кто сейчас у трибуны, line — что он при этом говорит. */
-  show(state: GameState, index: number, hero: string, line = ''): void {
-    this.face.src = art(`${hero}_idle`);
+  /** hero — кто сейчас у трибуны, line — что он при этом говорит. by — говорит не он, а эта вещь: рта у неё нет. */
+  show(state: GameState, index: number, hero: string, line = '', by = ''): void {
+    this.face.src = art(by || `${hero}_idle`);
+    this.face.parentElement!.classList.toggle('is-thing', !!by);
     // Портрет бывает мельче фигуры, тогда у него свой рот.
     this.lips.src = art(hasOwn(`${hero}_lips`) ? `${hero}_lips` : `${hero}_mouth`);
     this.mouth(false);
@@ -161,6 +167,8 @@ export class BonusPopup {
 
   hide(): void {
     this.shown = false;
+    // Пока выбирал, не кликал: это не ритм.
+    this.pressedAt = -Infinity;
     this.el.classList.remove('is-on');
     this.cards.classList.remove('is-swapped');
   }

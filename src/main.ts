@@ -15,6 +15,7 @@ if (new URLSearchParams(location.search).has('dev')) {
     h('button', { type: 'button', onclick: () => app.debugPoints(1000) }, 'очки'),
     h('button', { type: 'button', onclick: () => app.debugSoon() }, 'подія'),
     h('button', { type: 'button', onclick: () => app.debugBreak() }, 'знос'),
+    h('button', { type: 'button', onclick: () => void import('./ui/place.ts').then(({ place }) => place(app.stage)) }, 'речі'),
     h('button', { type: 'button', onclick: () => app.debugGoal() }, 'до цілі'),
     h('button', { type: 'button', onclick: () => app.debugHero() }, 'герой →')));
 }

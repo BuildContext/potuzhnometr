@@ -11,9 +11,11 @@ const files = import.meta.glob<string>('../../assets/music/*.m4a', {
 });
 
 /** Треки, которые повторяются в такт: длина круга, с. Остальные доигрывают до конца и начинаются снова. */
-const LOOPS: Record<string, number> = { arestovych: 88.276, marathon: 61.44, tck: 78.947, partners: 83.093 };
+const LOOPS: Record<string, number> = { arestovych: 88.276, marathon: 61.44, tck: 78.947, partners: 83.093, mindich: 69.76, border: 82.162 };
 /** Запас по краям такого файла, с. */
 const SPARE = 0.1;
+/** Трек начинается словами «Доброго вечора, ми з України!»: на этой секунде круга они отзвучали. Навигатор их не перебивает. */
+const WORDS: Record<string, number> = { border: 3.5 };
 
 /** Громкость. Подобрана замером: на −16 LUFS исходника щелчок слышен даже в самых громких местах. За завесой — тише. */
 const LEVEL = 0.28;
@@ -65,6 +67,8 @@ let settled = false;
 let wanted = '';
 let upcoming = '';
 let quiet = false;
+/** До какого времени кто-то говорит, по часам звука. */
+let spoken = 0;
 
 export const isMusicOn = () => on;
 
@@ -95,7 +99,17 @@ export function hush(): void {
 /** Герой заговорил, реплика длится столько секунд. 0 — его перебили, музыка возвращается сразу.
  *  to — насколько она отходит: под частыми кусками на клики меньше, иначе она бы качалась. */
 export function duck(seconds: number, to = DUCK): void {
-  if (bus) dip(bus, to, seconds);
+  if (!bus) return;
+  dip(bus, to, seconds);
+  spoken = bus.context.currentTime + seconds;
+}
+
+/** Сколько мс ещё звучат слова, с которых начинается трек. 0 — их нет, они позади или музыка не играет. */
+export function lyrics(): number {
+  const track = tracks.get(wanted);
+  const until = WORDS[wanted];
+  if (!on || !ctx || !track?.source || !until) return 0;
+  return Math.max(0, until - (track.at - SPARE + ctx.currentTime - track.since)) * 1000;
 }
 
 /** Хвилина мовчання: музыка почти смолкает на столько секунд. */
@@ -157,6 +171,8 @@ function start(track: Track): void {
     track.gain.connect(bus!);
   }
   const loop = LOOPS[track.name];
+  // Трек приехал, когда навигатор уже говорит: тогда без слов, сразу с музыки.
+  if (track.at === SPARE && ctx!.currentTime < spoken) track.at += WORDS[track.name] ?? 0;
   const source = ctx!.createBufferSource();
   source.buffer = track.sound;
   source.loop = true;

@@ -85,6 +85,7 @@ export function deserialize(json: string | null, now: number):
       season: Math.min(num(raw.season), SEASON_MULT.length - 1),
       medals: Array.isArray(raw.medals) ? raw.medals : [],
       endings: Array.isArray(raw.endings) ? raw.endings : [],
+      lore: Array.isArray(raw.lore) ? raw.lore : [],
       scenes,
       view: Math.min(num(raw.view), scenes.length - 1),
       minute: num(raw.minute),

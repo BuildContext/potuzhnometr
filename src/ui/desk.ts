@@ -2,6 +2,7 @@
 // Нажатие открывает бумажку. Что меняется от ответа, решает game/cases.ts, здесь только показ.
 import * as B from '../data/balance.ts';
 import { CASES, HIMPROM_CARD, LEVER_CARDS, PETTY_CARDS, TAPES, type Card } from '../data/cards.ts';
+import { loreOf } from '../data/lore.ts';
 import { QUESTIONS, type Question } from '../data/quotes.ts';
 import { SCENES } from '../data/scenes.ts';
 import { SCENE_TEXTS, T, TAPE_SAID } from '../data/texts.ts';
@@ -321,10 +322,10 @@ export class Desk {
 
   /* ---------- «Звідки це все» ---------- */
 
-  /** Всё, на что игрок уже ответил: чужие факты без источника не оставляем, но и не подсказываем. */
+  /** Всё, на что игрок уже ответил и о чём прочитал у вещей: чужие факты без источника не оставляем, но и не подсказываем. */
   sources(): void {
     const state = this.host.state();
-    const { cases, stats, levers, quiz } = state;
+    const { cases, stats, levers, quiz, lore } = state;
     const seen: { title: string; text: string; source: Card['source'] }[] = [
       ...cases.items.filter(({ status }) => status !== 'quiet' && status !== 'tape').map((item) => tapeCard(state, item)),
       ...(cases.himprom === 'taken' || cases.himprom === 'refused' ? [HIMPROM_CARD] : []),
@@ -332,6 +333,7 @@ export class Desk {
       ...(stats.paused > 0 ? [LEVER_CARDS.pause] : []),
       ...(levers.lawUsed ? [LEVER_CARDS.law] : []),
       ...QUESTIONS.flatMap(({ id, text, about, source }) => (source && quiz.asked.includes(id) ? [{ title: text, text: about ?? '', source }] : [])),
+      ...lore.flatMap((id) => loreOf(id) ?? []),
     ];
     this.paper.show({
       icon: 'event_news', label: T.sources, title: T.sourcesTitle, long: true,

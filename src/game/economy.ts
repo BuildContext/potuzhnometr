@@ -5,7 +5,7 @@ import { lastScene, level, sceneAt, sceneDef, type GameState, type SceneState } 
 
 export type Points = 'nezlamnist' | 'hidnist';
 /** Какая строка прокачки приносит эти очки. */
-const MAKERS = { nezlamnist: 'point', hidnist: 'volunteer' } as const;
+export const MAKERS = { nezlamnist: 'point', hidnist: 'volunteer' } as const;
 
 /** Сколько потуг в единице сцены. */
 export const unit = (index: number) => B.UNIT_STEP ** index;
@@ -44,10 +44,11 @@ export const guestOf = (state: GameState, host: number) =>
 export const visitMult = (state: GameState, index: number) => VISITS.reduce((mult, { host, from }) =>
   mult * ((host === index || from === index) && guestOf(state, host) >= 0 ? B.GUEST_MULT : 1), 1);
 
-/** Временные усиления на всех сценах: события, «Хімпром», Конституція на паузі. */
+/** Временные усиления на всех сценах: события, найденные мины, «Хімпром», Конституція на паузі. */
 export function boost({ timers }: GameState): number {
   return (timers.victory > 0 ? B.NEWS.mult : 1)
     * (timers.shashlyk > 0 ? B.SHASHLYK.mult : 1)
+    * (timers.sapper > 0 ? B.FIELD.mult : 1)
     * (timers.himprom > 0 ? B.HIMPROM.mult : 1)
     * (timers.pause > 0 ? B.PAUSE.mult : 1);
 }

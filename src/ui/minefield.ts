@@ -22,6 +22,8 @@ export class Minefield {
   private region = h('small');
   private found = h('b');
   private tries = h('b');
+  /** Что получит тот, кто найдёт все мины сам. Видно сразу, загорается вместе с последней. */
+  private prize = h('p', { class: 'field__prize' });
   private grid = h('div', { class: 'field__grid' });
   private next = h('button', { class: 'curtain__go', type: 'button', onclick: () => this.finish() }, T.fieldDone);
   private skip = h('button', { class: 'field__skip', type: 'button', onclick: () => this.finish() }, T.fieldSkip);
@@ -29,7 +31,7 @@ export class Minefield {
   readonly el = h('div', { class: 'field', hidden: true, role: 'dialog', 'aria-modal': 'true', 'aria-label': T.fieldTitle, tabindex: -1 },
     this.bg,
     h('div', { class: 'field__box', style: `--cols: ${FIELD.cols}; --rows: ${FIELD.rows}` },
-      h('header', { class: 'field__head' }, h('div', {}, this.region, h('h2', {}, T.fieldTitle)), h('p', { class: 'field__count' }, this.found, this.tries)),
+      h('header', { class: 'field__head' }, h('div', {}, this.region, h('h2', {}, T.fieldTitle)), h('p', { class: 'field__count' }, this.found, this.tries), this.prize),
       this.grid,
       h('div', { class: 'field__low' }, h('div', { class: 'field__dog' }, ...this.dog.els), h('p', { class: 'field__words' }, this.words),
         this.next, this.skip, h('p', { class: 'field__real' }, T.fieldReal))));
@@ -61,6 +63,8 @@ export class Minefield {
     this.dog.dress(DOG, DOG);
     this.next.hidden = true;
     this.skip.hidden = false;
+    this.prize.className = 'field__prize';
+    this.prize.textContent = T.fieldPrize(FIELD.mult);
     this.say(T.fieldRule);
     this.count();
     this.el.hidden = false;
@@ -122,7 +126,11 @@ export class Minefield {
     this.skip.hidden = true;
     this.say(rest.length ? FIELD_TEXTS.rest : FIELD_TEXTS.all);
     this.dog.laugh(900);
-    if (!rest.length) play('fanfare');
+    this.prize.classList.add(rest.length ? 'is-lost' : 'is-won');
+    if (!rest.length) {
+      this.prize.textContent = T.fieldWon(FIELD.mult);
+      play('fanfare');
+    }
     rest.forEach((at, i) => this.timers.push(setTimeout(() => { this.show(at, 'mine'); play('stamp'); this.dog.nod(1); }, (i + 1) * REST_MS)));
     // Кнопка встаёт, когда палец уже не ищет.
     this.timers.push(setTimeout(() => { this.next.hidden = false; }, LOCK_MS + rest.length * REST_MS));
