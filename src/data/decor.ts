@@ -52,10 +52,19 @@ export interface Prop {
   lore?: LoreId;
 }
 
-/** Обычные ступени. */
-export const RUNGS = [1, 5, 10, 15, 50, 100];
+/** На каких уровнях строки вещь появляется и меняется. Последняя ступень — награда тому, кто к герою вернулся:
+ *  пока сидишь у него, доходишь до 15-40 уровня. Проверено ботом. */
+export const RUNGS = [5, 15, 40];
+/** Вещи, у которых картинок или шагов больше трёх. */
+const MANY = [5, 15, 25, 40, 70, 100];
 /** У крита уровней всего десять, поэтому и ступени чаще. */
-const CRITS = [1, 4, 8];
+const CRITS = [3, 6, 10];
+/** Міндіч и карта — конец игры: до сорокового уровня там почти никто не успевает. */
+const LATE = [5, 15, 25];
+/** Стрелка Арестовича. С третьего шага она уползает с листа, и это должно случиться ещё при нём. */
+const ARROW = [5, 10, 15, 25, 50, 100];
+/** Выше картинки уже не меняются. */
+const TOP = 100;
 /** Сколько из них уже пройдено. */
 export const rung = (lvl: number, rungs = RUNGS) => rungs.filter((n) => lvl >= n).length;
 /** Значение для этой ступени. Дальше последнего не растёт. */
@@ -105,11 +114,11 @@ const ROOMS: Record<SceneId, (n: Levels, extra: Extra) => Maybe[]> = {
   // Будка становится штабом, кот сдаётся, сыр растёт, а пёс идёт на выборы. Нюх находит міни, и не только в поле.
   // Награды настоящие, по одной за четверть пути.
   patron: (n, { quarters }) => {
-    const house = rung(n('auto'), [3, 5, 8, 50]);
-    const cheese = rung(n('click'), [2, 4, 8, 15, 50, 100]);
-    const cat = rung(n('crit'), [1, 2, 4, 7]);
-    const vote = rung(n('click'), [1, 5, 10]);
-    const mina = rung(n('auto'), [1, 6, 10]);
+    const house = rung(n('auto'), [8, 16, 30, 60]);
+    const cheese = rung(n('click'), [4, 10, 20, 35, 70, 100]);
+    const cat = rung(n('crit'), [2, 4, 7, 10]);
+    const vote = rung(n('click'));
+    const mina = rung(n('auto'));
     return [
       quarters > 0 && { id: 'board', art: `board_${quarters}`, lore: 'awards', at: [604, 176, 330], inside: true },
       vote > 0 && { id: 'vote', art: `vote_${vote}`, lore: 'vote', at: by(vote, [[-520, 340, 200], [-517, 340, 220], [-460, 340, 300]] as Spot[]), shade: by(vote, [0.3, 0.9, 0.4]), inside: true },
@@ -125,7 +134,7 @@ const ROOMS: Record<SceneId, (n: Levels, extra: Extra) => Maybe[]> = {
   // Фліпчарт — это сама трибуна, стрелку с него рисует ui/arrow.ts. Дверь за каждый стрим, до тридцать третьей.
   arestovych: (n) => {
     const corner = n('offline');
-    const calm = rung(n('crit'), [1, 5]);
+    const calm = rung(n('crit'), [3, 8]);
     const last = Math.min(n('auto'), 33);
     return [
       ...EXITS.map(([at, phone], i): Maybe => {
@@ -140,11 +149,11 @@ const ROOMS: Record<SceneId, (n: Levels, extra: Extra) => Maybe[]> = {
 
   // Стопка «дуже» растёт вверх, карты приходят по две, в кресле каждый раз новый гость.
   zelensky: (n) => {
-    const very = rung(n('crit'), [1, 3, 5, 7, 9, 10]);
+    const very = rung(n('crit'), [2, 4, 6, 8, 9, 10]);
     const cards = rung(n('crit'), CRITS);
-    const meet = rung(n('auto'), [1, 5, 10]);
-    const nest = rung(n('point'), [1, 5, 10]);
-    const decree = rung(n('click'), [1, 5, 10]);
+    const meet = rung(n('auto'));
+    const nest = rung(n('point'));
+    const decree = rung(n('click'));
     return [
       { id: 'wardrobe', art: `wardrobe_${n('dash') + 1}`, lore: 'suit', at: by(n('dash') + 1, [[-590, 250, 290], [-590, 250, 290], [-580, 270, 190]] as Spot[]), shade: 0.8, inside: true },
       nest > 0 && { id: 'nest', art: `flamingo_${nest}`, lore: 'flamingo', at: by(nest, [[640, 320, 170], [640, 330, 190], [650, 330, 250]] as Spot[]), phone: by(nest, [[690, 380, 160], [690, 380, 180], [690, 390, 220]] as Spot[]), shade: 0.8, inside: true },
@@ -161,10 +170,10 @@ const ROOMS: Record<SceneId, (n: Levels, extra: Extra) => Maybe[]> = {
   // Гость один на все кресла, на ушах локшина, графік довіри перевернули, донат полетів. Каналов больше, а новость и ведущая те же,
   // и за вікном все добре.
   marathon: (n) => {
-    const seats = rung(n('auto'), [1, 5, 10]);
-    const noodles = rung(n('click'), [1, 5, 10]);
+    const seats = rung(n('auto'));
+    const noodles = rung(n('click'));
     const trust = rung(n('crit'), CRITS);
-    const donat = rung(n('volunteer'), [1, 5, 10]);
+    const donat = rung(n('volunteer'));
     const channels = n('dash');
     return [
       { id: 'window', art: `wallpaper_${channels + 1}`, at: [-452, -196, 350], phone: [400, -262, 260], inside: true },
@@ -183,11 +192,11 @@ const ROOMS: Record<SceneId, (n: Levels, extra: Extra) => Maybe[]> = {
   // 1 — двое перед своим бусом, 2 — полиция на двух машинах.
   tck: (n) => {
     const look = n('dash');
-    const line = rung(n('auto'));
-    const phone = rung(n('click'), [1, 5, 10]);
+    const line = rung(n('auto'), MANY);
+    const phone = rung(n('click'));
     const fit = rung(n('crit'), CRITS);
     const cake = n('support') ? n('guest') + 1 : 0;
-    // Очередь бусов, по порядку покупки. С 50 уровня подъезжает ближний, а хвост уходит до горизонта.
+    // Очередь бусов, по порядку покупки. С 70 уровня подъезжает ближний, а хвост уходит до горизонта.
     const queue = QUEUE[look]!.slice(0, line + Math.max(0, line - 4))
       .map(([at, phone], i): Prop => ({ id: `bus_${i}`, art: 'bus_front', lore: 'bus', at, phone }))
       .sort((a, b) => a.at![1] - b.at![1]);
@@ -214,8 +223,8 @@ const ROOMS: Record<SceneId, (n: Levels, extra: Extra) => Maybe[]> = {
   // Занепокоєння покупают один раз, поэтому дальше двери и рамки меняются сами, по очереди.
   partners: (n, { worry }) => {
     const visit = rung(n('crit'), CRITS);
-    const snail = rung(n('auto'), [1, 5, 10, 15]);
-    const jet = rung(n('click'), [1, 5, 10]);
+    const snail = rung(n('auto'), MANY.slice(0, 4));
+    const jet = rung(n('click'));
     const door = rung(worry, [0, 3, 6]);
     const frames = rung(worry, [1.5, 4.5, 7.5]);
     const look = by(n('dash', 'zelensky') + 1, ['zelensky_idle', 'zelensky_polo_idle', 'zelensky_notsuit_idle']);
@@ -234,8 +243,8 @@ const ROOMS: Record<SceneId, (n: Levels, extra: Extra) => Maybe[]> = {
   // Двор сначала пустой. Стиралка, киоск и ворожка приходят с папками, отданный НАБУ дом стоит опечатанный. Ворота, розпил и потоки
   // растут с покупками. Дома видно за воротами.
   mindich: (n, { houses }) => {
-    const gates = rung(n('click'), [1, 5, 10]);
-    const saw = rung(n('auto'), [1, 5, 10]);
+    const gates = rung(n('click'), LATE);
+    const saw = rung(n('auto'), LATE);
     const flow = rung(n('crit'), CRITS);
     const oracle = rung(n('dynasty'), [1, 3, 5]);
     const PLOTS: [Spot, Spot][] = [
@@ -256,8 +265,8 @@ const ROOMS: Record<SceneId, (n: Levels, extra: Extra) => Maybe[]> = {
 
   // Кордон двигают бобры, трактор тянет трофей всё больше, бавовна растёт. За область на полку встаёт трофей, а на колію — поезд.
   border: (n, { regions }) => {
-    const beavers = rung(n('click'), [1, 5, 10, 15]);
-    const tow = rung(n('auto'), [1, 5, 10]);
+    const beavers = rung(n('click'), [5, 12, 18, 25]);
+    const tow = rung(n('auto'), LATE);
     const cotton = rung(n('crit'), CRITS);
     return [
       { id: 'field', art: 'map_field', at: [0, 1000, 3200], phone: [0, 1560, 6400] },
@@ -298,15 +307,12 @@ export function decorOf(state: GameState, index: number): Prop[] {
   return onlyReal(ROOMS[own](n, { houses, regions: state.regions, quarters: quartersOf(state, index), worry }));
 }
 
-/** Уровни, на которых картинка вещи может смениться. */
-const TRIED = [...Array.from({ length: 16 }, (_, i) => i), 50, 100];
-
 /** Какие картинки понадобятся сцене, пока её прокачивают до уровня top. Их грузят заранее. */
-export function artsOf(index: number, top = Math.max(...RUNGS)): Set<string> {
+export function artsOf(index: number, top = TOP): Set<string> {
   const { id, rows, podium } = SCENES[index]!;
   const names = new Set<string>(podium === 'safe' ? Object.keys(SAFE_BITS) : []);
   // На каждой ступени картинки свои, поэтому складываются все.
-  for (const step of TRIED.filter((lvl) => lvl <= top)) {
+  for (let step = 0; step <= top; step++) {
     const n: Levels = (kind, scene = id) => {
       // В каком образе придёт гость, заранее не известно, зато его портрет уже на экране.
       const row = scene === id && rows.find((own) => own.kind === kind);
@@ -320,5 +326,5 @@ export function artsOf(index: number, top = Math.max(...RUNGS)): Set<string> {
 
 /** Докуда доползла стрелка Арестовича: 0 — её ещё нет. */
 export function arrowOf(state: GameState, index: number): number {
-  return SCENES[index]!.id === 'arestovych' ? rung(level(state.scenes[index]!, 'click')) : 0;
+  return SCENES[index]!.id === 'arestovych' ? rung(level(state.scenes[index]!, 'click'), ARROW) : 0;
 }

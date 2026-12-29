@@ -17,14 +17,14 @@ const group = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
 export const comma = (n: number, digits = 2) =>
   (digits ? n.toFixed(digits).replace(/\.?0+$/, '') : n.toFixed(0)).replace('.', ',');
 
-/** Коротко: 7,5 · 1 234 · 12,3 тис. · 2,5 млн */
-export function short(n: number): string {
+/** Коротко: 7,5 · 1 234 · 12,3 тис. · 2,5 млн. digits — знаков после запятой у тысяч и миллионов. */
+export function short(n: number, digits = 1): string {
   if (n < 10) return comma(Math.round(n * 10) / 10, 1);
   if (n < 9999.5) return group(Math.round(n));
   if (n >= WORDLESS) return exponent(n);
   const [step, word] = STEPS.find(([limit]) => n >= limit * NEXT)!;
   const value = n / step;
-  return (comma(value, value < 100 ? 1 : 0) + word).replace(' ', '\u00a0');
+  return (comma(value, value < 100 ? digits : 0) + word).replace(' ', '\u00a0');
 }
 
 /** Сила клика и автофарм: сразу в тысячах и миллионах, без единицы сцены. 14 · 1,4к · 14к · 2,5 млн */
@@ -52,6 +52,12 @@ export function plural(n: number, [one, few, many]: readonly [string, string, st
 
 export const withUnit = (n: number, scene: number) =>
   `${short(n)}\u00a0${UNITS[scene]!.of}`;
+
+/** Сколько есть из скольки: «1,24 млн / 1,25 млн мегапотуг». Цель не округляем, накопленное — с той же точностью. */
+export function outOf(have: number, need: number, scene: number): string {
+  const digits = short(need, 2) === short(need) ? 1 : 2;
+  return `${short(have, digits)} / ${short(need, digits)}\u00a0${UNITS[scene]!.of}`;
+}
 
 export const percent = (share: number) => `${comma(share * 100, share < 0.1 ? 1 : 0)}%`;
 

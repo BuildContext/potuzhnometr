@@ -796,6 +796,8 @@ img { display: block; -webkit-user-drag: none; }
 /* Не хватает: кнопка и тот, кто эти очки приносит. Нажатие ведёт к нему. */
 .need__go { grid-area: go; margin-right: -17px; padding: .34em 1.35em .38em .8em; border: 2.5px solid var(--ink); border-radius: 10px; background: var(--mustard); font-weight: 700; }
 .need:hover .need__go { background: #ffc34d; }
+/* Эти очки приносит сам хозяин сцены: портрета рядом нет, кнопка занимает и его место. */
+:where(.need.is-here) .need__go { grid-column: go-start / who-end; margin-right: 0; padding-right: .8em; }
 .need__who { grid-area: who; position: relative; width: 33px; height: 33px; border: 2.5px solid var(--ink); border-radius: 50%; background: var(--mustard); object-fit: cover; object-position: 50% 8%; }
 .need:active:not(:disabled) :is(.need__go, .need__who) { translate: 0 2px; }
 .need:disabled { cursor: default; }
@@ -1461,6 +1463,7 @@ img { display: block; -webkit-user-drag: none; }
   .need__who { width: 40px; height: 40px; }
   .need b { font-size: 18px; }
   .need__go { justify-self: auto; margin-right: -19px; padding: .34em 1.4em .38em .8em; border-width: 2.5px; border-radius: 10px; font-size: 16px; line-height: 1.15; }
+  :where(.need.is-here) .need__go { margin-right: 0; padding-right: .8em; }
   .need__name { display: block; }
   .goal__pic { width: 58px; height: 58px; }
   .goal__name { font-size: 20px; }
@@ -1677,6 +1680,9 @@ img { display: block; -webkit-user-drag: none; }
   .row { column-gap: 9px; }
   .row__name { font-size: 15.5px; }
   .row__price { padding: .28em .45em; font-size: 15px; }
+  /* Строка с очками тут в три ряда, название стоит под самым краем: ярлыки над ней выше, иначе закроют буквы. */
+  .shop__list { padding-top: 18px; }
+  .row__more, .row__lack { top: -16px; }
 }
 @media (hover: none) { .card kbd, .key-only, .row__key, .toast__go kbd { display: none; } }
 
