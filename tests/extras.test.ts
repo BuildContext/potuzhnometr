@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import * as B from '../src/data/balance.ts';
-import { artsOf, decorOf, RUNGS } from '../src/data/decor.ts';
+import { artsOf, decorOf, RUNGS, type Prop } from '../src/data/decor.ts';
+import { LORE, loreOf, PODIUM_LORE } from '../src/data/lore.ts';
 import { PODIUMS } from '../src/data/podiums.ts';
 import { CASH, gapOf, SAFE, SAFE_BITS, safeOf, SEALS } from '../src/data/safe.ts';
 import { SCENES } from '../src/data/scenes.ts';
-import { CATCH_TEXTS, ENDING_TEXTS, FIELD_TEXTS, inSeason, isPromise, MEDAL_TEXTS, SCENE_TEXTS, SEASONS, STEP_TEXTS } from '../src/data/texts.ts';
+import { CATCH_TEXTS, ENDING_TEXTS, FIELD_TEXTS, inSeason, isPromise, MEDAL_TEXTS, SCENE_TEXTS, SEASONS, STEP_TEXTS, T } from '../src/data/texts.ts';
+import { WORDS } from '../src/data/words.ts';
 import { buy, catchIt, click, offline, openingSummary, openNext, takeStep, tick } from '../src/game/actions.ts';
 import { callMontage, giveToNabu, passLaw } from '../src/game/cases.ts';
-import { autoIncome, autoRate, force, guestOf, maxLevel, nextNeed, unit } from '../src/game/economy.ts';
+import { autoIncome, autoRate, force, guestOf, isMap, maxLevel, nextNeed, unit } from '../src/game/economy.ts';
 import { ENDINGS, endingOf, lastSeason, markEnding, newSeason } from '../src/game/endings.ts';
 import { startEvent, tickEvents } from '../src/game/events.ts';
 import { clearField, heatAt, isDone, newField, sniff, type Field, type Find } from '../src/game/field.ts';
@@ -90,6 +92,37 @@ test('поле: проиграть нельзя, а награда зависи�
   const lazy = upTo(D);
   lazy.minute = 9000;
   assert.deepEqual(clearField(lazy, null), { money: 0, points: 0 }, 'всё сделал Патрон — награды нет, но и беды нет');
+});
+
+test('поле: все мины нашёл сам — минуту доход втрое больше, и клик, и автофарм', () => {
+  const finds = Array.from({ length: B.FIELD.mines }, (_, i) => i);
+  const field = fieldWith(Object.fromEntries(finds.map((at) => [at, 'mine' as const])));
+  const s = upTo(D);
+  s.scenes[D]!.levels = { click: 4, auto: 5 };
+  const income = () => [click(s, () => 1).gain, autoIncome(s, D), autoIncome(s, A)];
+  const usual = income();
+  // Одной не хватило, не сыграл вовсе — обычная награда, и всё.
+  for (const at of finds) {
+    clearField(s, at ? field : null);
+    assert.equal(s.timers.sapper, 0, `найдено ${at}`);
+    assert.equal(sniff(field, at), 'mine');
+  }
+  clearField(s, field);
+  assert.equal(s.timers.sapper, B.FIELD.seconds);
+  assert.equal(B.FIELD.seconds, 60, 'слова на поле обещают хвилину');
+  income().forEach((now, i) => close(now, usual[i]! * B.FIELD.mult));
+  for (const text of [T.fieldPrize(B.FIELD.mult), T.fieldWon(B.FIELD.mult), T.tripled(B.FIELD.mult)]) assert.ok(text.includes(`×${B.FIELD.mult}`) && text.includes('хвилину'), text);
+  // Второе поле подряд минуту начинает заново, а не складывает. Под открытым окном она идёт: это игра решила прерваться, а не игрок.
+  tickEvents(s, 20, true, Math.random);
+  assert.equal(s.timers.sapper, B.FIELD.seconds - 20);
+  clearField(s, field);
+  assert.equal(s.timers.sapper, B.FIELD.seconds);
+  tickEvents(s, B.FIELD.seconds, true, Math.random);
+  assert.equal(s.timers.sapper, 0);
+  income().forEach((now, i) => close(now, usual[i]!));
+  clearField(s, field);
+  offline(s, 3600);
+  assert.equal(s.timers.sapper, 0, 'пока игра закрыта, минута проходит');
 });
 
 test('поле: у каждой находки и подсказки есть слова', () => {
@@ -248,15 +281,16 @@ test('все три концовки можно получить настоящ�
 
 test('новый круг: всё с нуля и сильнее, а медали, концовки и отвеченные вопросы остаются', () => {
   const s = upTo(D);
-  Object.assign(s, { regions: B.REGIONS.length, medals: ['finger', 'again'], endings: ['tape'], free: true, hinted: true });
+  Object.assign(s, { regions: B.REGIONS.length, medals: ['finger', 'again'], endings: ['tape'], free: true, hinted: true, lore: ['bus'], loreHinted: true });
   s.quiz = { next: 3, asked: ['a', 'b'], right: 1 };
   passLaw(s);
   const next = newSeason(s);
-  const { season, medals, endings, quiz, hinted, ...rest } = next;
-  const { season: _, medals: __, endings: ___, quiz: ____, hinted: _____, ...fresh } = newGame();
+  const { season, medals, endings, quiz, hinted, lore, loreHinted, ...rest } = next;
+  const { season: _, medals: __, endings: ___, quiz: ____, hinted: _____, lore: ______, loreHinted: _______, ...fresh } = newGame();
   assert.deepEqual(rest, fresh);
   assert.deepEqual([season, medals, endings, quiz], [1, ['finger', 'again'], ['tape'], { next: B.QUIZ.every, asked: ['a', 'b'], right: 1 }]);
-  assert.equal(hinted, true, 'подсказку в новом круге не повторяют');
+  assert.deepEqual([hinted, loreHinted], [true, true], 'подсказки в новом круге не повторяют');
+  assert.deepEqual(lore, ['bus'], 'о прочитанном второй раз не спрашивают');
   close(click(next, () => 1).gain, B.SEASON_MULT[1] * (1 + 2 * B.MEDAL_MULT));
   assert.equal(newSeason(newSeason(next)).season, lastSeason, 'после «2-3 років» снова «2-3 роки»');
   assert.deepEqual([B.SEASON_MULT.length, SEASONS.length], [3, 3]);
@@ -291,6 +325,7 @@ const drawn = (name: string) => files.has(name) || placeholder(name) !== questio
 function grown(index: number, lvl: number): GameState {
   const s = upTo(D);
   for (const def of SCENES[index]!.rows) s.scenes[index]!.levels[def.kind] = Math.min(lvl, maxLevel(def));
+  s.regions = isMap(index) ? Math.min(lvl, B.REGIONS.length) : 0;
   const houses = s.scenes[N]!.levels.dynasty ?? 0;
   s.cases.items = Array.from({ length: houses }, (_, i) => ({ kind: 'dynasty', status: i % 2 ? 'seized' : 'quiet' }));
   return s;
@@ -326,18 +361,96 @@ test('вещи: каждая стоит на своём месте, куплен
       const props = decorOf(grown(i, lvl), i);
       const name = `${IDS[i]} ${lvl}`;
       assert.equal(new Set(props.map(({ id }) => id)).size, props.length, `${name}: два одинаковых места`);
-      for (const prop of props) assert.ok(prop.at || prop.phone || prop.table, `${name}: ${prop.id} негде стоять`);
+      for (const prop of props) assert.ok(prop.at || prop.phone || prop.perch || prop.table, `${name}: ${prop.id} негде стоять`);
+      for (const prop of props) assert.ok(!prop.perch || (!prop.phone && !prop.table), `${name}: у ${prop.id} на телефоне два места`);
       for (const { at, phone } of props) for (const spot of [at, phone]) assert.ok(!spot || (spot.every(Number.isFinite) && spot[2] > 0), name);
       // Гость приходит в своём нынешнем образе: его портрет и так на экране.
       assert.deepEqual(props.map(({ art }) => art).filter((art) => !artsOf(i).has(art) && !art.endsWith('_idle')), [], `${name}: не загружено заранее`);
       if (lvl <= 15) assert.ok(props.length >= most, `${name}: вещей стало меньше`);
       most = Math.max(most, props.length);
     }
-    // Стрелка Арестовича рисуется отдельно, остальное — вещи.
+    // Вещи не множатся, а меняются, поэтому считаем новое на экране. Стрелка Арестовича рисуется отдельно.
     const [before, after] = [0, 15].map((lvl) => decorOf(grown(i, lvl), i));
-    assert.ok(after!.length >= before!.length + 4, `${IDS[i]}: прокачка почти не видна`);
-    assert.ok(after!.filter(({ phone, table }) => phone || table).length >= 2, `${IDS[i]}: на телефоне пусто`);
+    const fresh = after!.filter(({ id, art }) => !before!.some((old) => old.id === id && old.art === art));
+    assert.ok(fresh.length >= 3, `${IDS[i]}: прокачка почти не видна`);
+    assert.ok(after!.filter(({ phone, perch, table }) => phone || perch || table).length >= 2, `${IDS[i]}: на телефоне пусто`);
   }
+});
+
+test('вещи: ступень меняет вещь, а не ставит вторую такую же', () => {
+  // Повторяются нарочно: очередь бусов, одно лицо на всех экранах, «дуже» стопкой и зачинені двері.
+  const many = new Set(['bus_front', 'host_head', 'plaque', 'exit_shut']);
+  const screens: Record<string, (prop: Prop) => unknown> = { широкий: ({ at, table }) => at ?? table, телефон: ({ phone, perch, table }) => phone ?? perch ?? table };
+  for (const i of ALL) for (const lvl of [1, 5, 15, 100]) for (const [screen, seen] of Object.entries(screens)) {
+    const arts = decorOf(grown(i, lvl), i).filter(seen).map(({ art }) => art).filter((art) => !many.has(art));
+    assert.equal(new Set(arts).size, arts.length, `${IDS[i]} ${lvl}, ${screen}: ${arts}`);
+  }
+  // На картинке со словами их место известно, а вещь с таблички берёт своё слово.
+  for (const [art, words] of Object.entries(WORDS)) {
+    assert.ok(files.has(art), `${art}: слова есть, картинки нет`);
+    for (const [text, x, y, size] of words) assert.ok(text && x > 0 && x < 100 && y > 0 && y < 100 && size > 2 && text.split('*').length % 2, `${art}: ${text}`);
+  }
+});
+
+test('партнери: занепокоєння покупают один раз, дальше двери и рамки меняются сами, по очереди', () => {
+  const s = upTo(W);
+  const seen = () => decorOf(s, W).filter(({ id }) => id === 'door' || id === 'frames').map(({ art }) => art);
+  assert.deepEqual(seen(), []);
+  s.stats.seconds = 5000;
+  s.scenes[W]!.levels.concern = 1;
+  assert.deepEqual(seen(), ['frames_3', 'door_3'], 'купили до обновления: ждать заново незачем');
+  s.scenes[W]!.levels.concern = 0;
+  s.balance = 1e9 * unit(W);
+  s.nezlamnist = s.hidnist = 1e6;
+  assert.ok(buy(s, W, row(W, 'concern')));
+  assert.equal(s.stats.worriedAt, 5000);
+  const at = (minutes: number) => { s.stats.seconds = 5000 + minutes * 60; return seen(); };
+  assert.deepEqual([0, 1.5, 3, 4.5, 6, 7.5, 90].map(at), [
+    ['door_1'], ['frames_1', 'door_1'], ['frames_1', 'door_2'], ['frames_2', 'door_2'], ['frames_2', 'door_3'], ['frames_3', 'door_3'], ['frames_3', 'door_3'],
+  ]);
+});
+
+test('Арестович: дверь за каждый стрим, до тридцать третьей, последняя открыта', () => {
+  const doors = (lvl: number) => {
+    const s = grown(A, 0);
+    s.scenes[A]!.levels.auto = lvl;
+    return decorOf(s, A).filter(({ id }) => id.startsWith('exit_')).map(({ art, text }) => `${text}${art === 'exit_open' ? '!' : ''}`);
+  };
+  assert.deepEqual([0, 1, 3, 12, 33, 100].map(doors), [[], ['1!'], ['1', '2', '3!'], ['9', '10', '11', '12!'], ['30', '31', '32', '33!'], ['30', '31', '32', '33!']]);
+});
+
+test('Патрон: награда за каждую четверть пути к следующему герою', () => {
+  const board = (share: number) => {
+    const s = newGame();
+    s.scenes[0]!.earned = share * unit(0) * SCENES[0]!.next!.price;
+    return decorOf(s, 0).find(({ id }) => id === 'board')?.art;
+  };
+  assert.deepEqual([0, 0.24, 0.25, 0.5, 0.75, 1, 5].map(board), [undefined, undefined, 'board_1', 'board_2', 'board_3', 'board_3', 'board_3']);
+  assert.equal(decorOf(upTo(A), 0).find(({ id }) => id === 'board')?.art, 'board_4', 'открыли следующего — все четыре');
+});
+
+test('подписи к вещам: на каждой сцене есть о чём прочитать, и каждая подпись кому-то нужна', () => {
+  const used = new Set<string>();
+  for (const i of ALL) {
+    const { id, podium } = SCENES[i]!;
+    // Стрелка — не вещь: она рассказывает то же, что фліпчарт.
+    const own = new Set([...(podium ? [PODIUM_LORE[podium]] : []), ...[0, ...RUNGS].flatMap((lvl) => decorOf(grown(i, lvl), i).flatMap(({ lore }) => lore ?? []))]);
+    assert.ok(own.size >= 2, `${id}: подписей ${own.size}`);
+    own.forEach((lore) => used.add(lore));
+  }
+  assert.deepEqual([...used].sort(), Object.keys(LORE).sort());
+});
+
+test('подписи к вещам: коротко, с источником и датой, о справах — без приговора', () => {
+  const all = Object.entries(LORE);
+  assert.equal(new Set(all.map(([, { title }]) => title)).size, all.length);
+  for (const [id, { title, text, source }] of all) {
+    assert.ok(title.length <= 24 && text.length <= 130, `${id}: ${title.length} и ${text.length} знаков`);
+    assert.ok(new URL(source.url).protocol === 'https:' && source.name && /^(\d\d\.\d\d\.20\d\d|досьє)$/.test(source.date), id);
+    assert.equal(loreOf(id)!.title, title);
+  }
+  for (const id of ['laundry', 'wash', 'bank', 'dynasty', 'gates'] as const) assert.ok(/[Вв]ирок/.test(LORE[id].text), id);
+  assert.equal(loreOf('такой уже нет'), undefined);
 });
 
 test('ТЦК: машины отдельно от людей, у каждого образа свои', () => {
@@ -347,6 +460,21 @@ test('ТЦК: машины отдельно от людей, у каждого �
     return decorOf(s, K).map(({ art }) => art).filter((art) => /^tck_/.test(art)).sort();
   };
   assert.deepEqual([0, 1, 2].map(cars), [[], ['tck_van'], ['tck_police_left', 'tck_police_right']]);
+});
+
+test('кордони: за каждую область на полке трофей с биркой, бобры и трактор меняются, а не множатся', () => {
+  const M = SCENES.length - 1;
+  const on = (lvl: number, regions: number) => { const s = grown(M, lvl); s.regions = regions; return decorOf(s, M); };
+  assert.ok(!on(100, 0).some(({ id }) => id === 'shelf' || id === 'train'), 'полки без трофеев нет');
+  for (let n = 1; n <= B.REGIONS.length; n++) {
+    const shelf = on(1, n).filter(({ id }) => id.startsWith('trophy_'));
+    assert.deepEqual(shelf.map(({ id, lore, tag }) => [id, !!lore, !!tag]), B.REGIONS.slice(0, n).map(({ id }) => [`trophy_${id}`, true, true]));
+  }
+  for (const id of ['beavers', 'tow', 'cotton']) {
+    const arts = [1, 5, 10, 15].map((lvl) => on(lvl, 0).filter((prop) => prop.id === id).map(({ art }) => art));
+    assert.ok(arts.every((list) => list.length === 1), `${id}: вещь одна`);
+    assert.ok(new Set(arts.flat()).size >= 3, `${id}: ступени не отличаются`);
+  }
 });
 
 test('дома «Династії» под арестом стоят с печатью', () => {

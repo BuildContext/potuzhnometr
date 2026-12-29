@@ -2,11 +2,12 @@
 // _1, _2, _3… — по очереди на попапах с бонусом. Слова к ним в texts.ts, готовит записи tools/voice.sh.
 // Нет _intro — герой здоровается любой из своих реплик, каждый раз другой.
 // _talk_1, _talk_2… — куски, которые герой говорит на клики вместо бубнежа, под любую фразу.
+// _map_1, _map_2… — что он говорит у карты. border_… — навигатор, а border_crimea — диктор вокзала: слова на карточках.
 // Нет записи — герой бубнит, как раньше (sound.ts). Качаются в фоне по одной и только когда игра уже
 // показалась: сначала все у текущего героя, потом заставка следующего. Без звука не качается ничего.
 import { SCENES } from '../data/scenes.ts';
 import { pick, shown } from './dom.ts';
-import { duck } from './music.ts';
+import { duck, lyrics } from './music.ts';
 import { duckEffects, hushMumble, isMuted, RATE, voiceOut } from './sound.ts';
 
 const files = import.meta.glob<string>('../../assets/voice/*.m4a', {
@@ -48,14 +49,16 @@ let talkAt = 0;
 /** Чем здоровались в прошлый раз. */
 let greeted = '';
 
-const find = (scene: number, part: 'intro' | number) => clips.get(`${SCENES[scene]!.id}_${part}`);
+/** Что герой говорит на своей сцене. Слова у карты и куски на клики сюда не входят. */
+const linesOf = (scene: number) => [...clips.keys()].filter((name) => name.startsWith(`${SCENES[scene]!.id}_`) && !/_(talk|map)_/.test(name)).sort();
+const onMap = (scene: number) => [...clips.keys()].filter((name) => name.startsWith(`${SCENES[scene]!.id}_map_`)).sort();
 
 /** Чем герой может поздороваться: заставкой, а если её нет — любой репликой. skip — та, что ждёт на ближайшем
  *  попапе: слышать её два раза подряд незачем. */
 function greetings(scene: number, skip: number): string[] {
   const { id } = SCENES[scene]!;
   if (clips.has(`${id}_intro`)) return [`${id}_intro`];
-  const own = [...clips.keys()].filter((name) => name.startsWith(`${id}_`) && !name.includes('_talk_'));
+  const own = linesOf(scene);
   const rest = own.filter((name) => name !== `${id}_${skip}` && name !== greeted);
   return rest.length ? rest : own;
 }
@@ -75,12 +78,18 @@ export function greet(scene: number, skip: number, mouth: Mouth): 'intro' | numb
   return said;
 }
 
+/** Рта нет: говорит навигатор или репродуктор. */
+export const noMouth: Mouth = () => {};
+
 /** Герой говорит запись, прежняя обрывается. false — записи нет или звук выключен. */
-export function sayLine(scene: number, part: 'intro' | number, mouth: Mouth): boolean {
+export const sayLine = (scene: number, part: 'intro' | number, mouth: Mouth): boolean => recite(`${SCENES[scene]!.id}_${part}`, mouth);
+
+/** То же, но запись по имени файла. */
+export function recite(name: string, mouth: Mouth): boolean {
   cut();
-  const clip = find(scene, part);
+  const clip = clips.get(name);
   if (!clip || isMuted()) return false;
-  late = { clip, mouth, until: performance.now() + PATIENCE_MS };
+  late = { clip, mouth, until: performance.now() + lyrics() + PATIENCE_MS };
   startLate();
   return true;
 }
@@ -105,7 +114,8 @@ function startLate(): void {
   if (!late) return;
   const line = late;
   if (performance.now() > line.until) late = null;
-  else if (line.clip.sound && voiceOut()) { late = null; start(line); }
+  // Слова в начале песни никто не перебивает.
+  else if (line.clip.sound && voiceOut() && !lyrics()) { late = null; start(line); }
 }
 
 export const talking = () => !!now || !!late;
@@ -179,12 +189,21 @@ function lipsOf(sound: AudioBuffer): boolean[] {
   });
 }
 
+/** Одно приветствие из возможных. */
+const hello = (scene: number, skip: number) => (SCENES[scene] ? greetings(scene, skip).sort(() => Math.random() - 0.5).slice(0, 1) : []);
+
 /** Герой на сцене сменился: его записи — первыми в очереди, за ними приветствие следующего. */
 export function cast(scene: number, skip: number): void {
   cut();
-  const own = [...clips.keys()].filter((name) => name.startsWith(`${SCENES[scene]!.id}_`)).sort();
-  const hello = (at: number, next: number) => (SCENES[at] ? greetings(at, next).sort(() => Math.random() - 0.5).slice(0, 1) : []);
-  queue = [...hello(scene, skip), ...own, ...hello(scene + 1, 1)];
+  const talk = [...clips.keys()].filter((name) => name.startsWith(`${SCENES[scene]!.id}_talk_`)).sort();
+  queue = [...hello(scene, skip), ...linesOf(scene), ...talk, ...hello(scene + 1, 1)];
+  void fetchNext();
+}
+
+/** У карты: сначала навигатор и нынешний гость, потом тот, кто выйдет за ним, потом слова с карточек. */
+export function castGuest(map: number, guest: number, next: number): void {
+  cut();
+  queue = [`${SCENES[map]!.id}_intro`, ...onMap(guest), ...hello(guest, 0), ...linesOf(map), ...onMap(next), ...hello(next, 0)];
   void fetchNext();
 }
 

@@ -1,10 +1,12 @@
-// Что стоит вокруг героя. Вещи приходят с покупками: на 1, 5, 10 и 15 уровне, а на 50 и 100 приходит большое,
-// для тех, кто вернулся к старому герою. Здесь только что и где, расставляет их ui/decor.ts.
-import { maxLevel } from '../game/economy.ts';
+// Что стоит вокруг героя. У каждой вещи своя шутка и своя строка прокачки: ступень меняет вещь, а не ставит вторую такую же.
+// Здесь только что и где, расставляет их ui/decor.ts, слова на них — words.ts, откуда шутка — lore.ts.
+import { maxLevel, unit } from '../game/economy.ts';
 import { level, type GameState } from '../game/state.ts';
+import { REGIONS, type RegionId } from './balance.ts';
+import type { LoreId } from './lore.ts';
 import { SAFE_BITS } from './safe.ts';
 import { SCENES, type RowKind, type SceneId } from './scenes.ts';
-import { DECOR_TEXTS } from './texts.ts';
+import { DECOR_TEXTS, REGION_TEXTS } from './texts.ts';
 
 /** x — середина вещи от середины героя, y — её низ от верха трибуны, плюс вниз, w — ширина.
  *  Всё в точках героя: его рост 880, трибуна занимает примерно от −450 до 450. */
@@ -18,26 +20,42 @@ export interface Prop {
   at?: Spot;
   /** Телефон стоя: места меньше, а ниже трибуны ничего не видно. Не указано — там вещи нет. */
   phone?: Spot;
-  /** Вместо этого на крышке трибуны, перед героем: середина, ширина и высота над крышкой в долях прибора. */
+  /** На телефоне стоя — от прибора: середина, ширина и высота над крышкой в его долях. Прибор там растёт не так, как герой, поэтому
+   *  сюда то, что стоит на самой трибуне или выглядывает прямо из-за неё. План остаётся прежним. */
+  perch?: readonly [x: number, w: number, up: number];
+  /** Вместо этого на трибуне: середина, ширина и высота над крышкой в долях прибора. Растёт вместе с трибуной.
+   *  Стоит за её краем, а с near — перед ней. */
   table?: readonly [x: number, w: number, up?: number];
-  /** Стоит перед героем, а не за его спиной. */
+  /** Стоит перед героем и перед трибуной. */
   near?: boolean;
   flip?: boolean;
-  /** Слова на табличке. glow — та их часть, что светится. */
+  /** Слова на табличке. glow — та их часть, что светится или стоит отдельно. */
   text?: string;
   glow?: string;
+  /** Бирка под вещью: что это за трофей. */
+  tag?: string;
+  /** Тень на земле: какую долю ширины вещи занимает. */
+  shade?: number;
+  /** На узкой сцене не заходит за край. */
+  inside?: boolean;
+  /** Стоит на этой вещи: отодвинулась она от края — отодвинулась и эта. */
+  on?: Spot;
   /** Свет ещё не включили. */
   dim?: boolean;
   /** Лицо в телевизоре. */
   tv?: boolean;
   /** Поверх лента и печать. */
   sealed?: boolean;
+  /** Меняется молча, без прыжка. */
+  quiet?: boolean;
+  /** Что расскажет, если на неё нажать: подпись из data/lore.ts. Нет — вещь молчит. */
+  lore?: LoreId;
 }
 
-/** Уровни, на которых что-то появляется. */
+/** Обычные ступени. */
 export const RUNGS = [1, 5, 10, 15, 50, 100];
 /** У крита уровней всего десять, поэтому и ступени чаще. */
-const CRITS = [1, 3, 5, 7, 9, 10];
+const CRITS = [1, 4, 8];
 /** Сколько из них уже пройдено. */
 export const rung = (lvl: number, rungs = RUNGS) => rungs.filter((n) => lvl >= n).length;
 /** Значение для этой ступени. Дальше последнего не растёт. */
@@ -53,81 +71,111 @@ const QUEUE: readonly (readonly (readonly [at: Spot, phone?: Spot])[])[] = [
   [[[470, 395, 190]], [[705, 380, 180]], [[590, 335, 150]], [[425, 300, 100]], [[735, 650, 290]], [[655, 285, 90]], [[500, 270, 70]]],
 ];
 
-/** n — уровень строки, houses — дома «Династії» по порядку: опечатан или ещё нет. */
-const ROOMS: Record<SceneId, (n: Levels, houses: boolean[]) => Maybe[]> = {
-  // Будка становится особняком, заначка сыра растёт, на «гав» выглядывают коты.
-  patron: (n) => {
-    const house = rung(n('click'), [5, 10, 15, 50]) + 1;
-    const cheese = rung(n('auto'));
-    const bark = rung(n('crit'), CRITS);
+/** Полка: по трофею за каждую возвращённую область. w и y — ширина вещи и насколько она ниже середины доски. */
+const TROPHIES: Record<RegionId, { art: string; w: number; lore: LoreId; text?: string; glow?: string }> = {
+  kharkiv: { art: 'trophy_concrete', w: 90, lore: 'concrete', text: DECOR_TEXTS.concrete },
+  zaporizhzhia: { art: 'trophy_cherries', w: 68, lore: 'cherries' },
+  kherson: { art: 'trophy_raccoon', w: 86, lore: 'raccoon', text: DECOR_TEXTS.home },
+  donetsk: { art: 'trophy_salt', w: 68, lore: 'salt', text: DECOR_TEXTS.salt, glow: DECOR_TEXTS.soledar },
+  luhansk: { art: 'trophy_marmot', w: 50, lore: 'marmot' },
+  crimea: { art: 'cafe_table', w: 74, lore: 'yalta', text: DECOR_TEXTS.yalta },
+};
+/** Где висит полка и на какой высоте стоят вещи. Место на ней — это 93 точки. */
+const SHELF: Spot = [464, -392, 584];
+const SHELF_TOP = -448;
+const SHELF_STEP = 93;
+
+/** Двери Арестовича, от дальней к ближней. Последняя открыта. */
+const EXITS: readonly (readonly [at: Spot, phone?: Spot])[] = [[[424, 346, 64]], [[500, 356, 78]], [[590, 372, 94]], [[706, 396, 140], [706, 392, 180]]];
+
+/** Что есть у сцены, кроме уровней её строк. */
+interface Extra {
+  /** Дома «Династії» по порядку: опечатан или ещё нет. */
+  houses: readonly boolean[];
+  /** Сколько областей вернули. */
+  regions: number;
+  /** Сколько четвертей пути до следующего героя пройдено. */
+  quarters: number;
+  /** Сколько минут партнери уже глубоко занепокоєні. −1 — ещё нет. */
+  worry: number;
+}
+
+/** n — уровень строки. */
+const ROOMS: Record<SceneId, (n: Levels, extra: Extra) => Maybe[]> = {
+  // Будка становится штабом, кот сдаётся, сыр растёт, а пёс идёт на выборы. Нюх находит міни, и не только в поле.
+  // Награды настоящие, по одной за четверть пути.
+  patron: (n, { quarters }) => {
+    const house = rung(n('auto'), [3, 5, 8, 50]);
+    const cheese = rung(n('click'), [2, 4, 8, 15, 50, 100]);
+    const cat = rung(n('crit'), [1, 2, 4, 7]);
+    const vote = rung(n('click'), [1, 5, 10]);
+    const mina = rung(n('auto'), [1, 6, 10]);
     return [
-      { id: 'house', art: `doghouse_${Math.min(house, 4)}`, at: [by(house, [-530, -535, -545, -560, -580]), 400, by(house, [290, 320, 370, 410, 460])], phone: [-345, 12, by(house, [190, 200, 220, 240, 270])] },
-      n('click') >= 100 && { id: 'car', art: 'rich_car', at: [-565, 560, 280] },
-      cheese > 4 && { id: 'cheese_right', art: 'cheese_4', at: [345, 40, 420], phone: [330, 12, 300] },
-      cheese > 5 && { id: 'cheese_left', art: 'cheese_4', at: [-330, 40, 420], phone: [-200, 12, 300] },
-      cheese > 0 && { id: 'cheese', art: `cheese_${Math.min(cheese, 4)}`, at: [590, 430, by(cheese, [200, 260, 320, 380])], phone: [742, 560, by(cheese, [140, 175, 205, 230])] },
-      bark > 0 && { id: 'cat_1', art: 'cat_peek', table: [0.62, 0.24] },
-      bark > 1 && { id: 'cat_2', art: 'cat_peek', table: [-0.62, 0.22], flip: true },
-      bark > 2 && { id: 'cat_3', art: 'cat_peek', table: [0.38, 0.18], flip: true },
-      bark > 3 && { id: 'cat_4', art: 'cat_peek', table: [-0.38, 0.17] },
-      // На крыше: она у каждой будки на своей высоте.
-      bark > 4 && { id: 'cat_roof', art: 'cat_peek', at: [by(house, [-530, -535, -545, -560, -580]), by(house, [165, 110, 125, 55, 10]), 150] },
+      quarters > 0 && { id: 'board', art: `board_${quarters}`, lore: 'awards', at: [604, 176, 330], inside: true },
+      vote > 0 && { id: 'vote', art: `vote_${vote}`, lore: 'vote', at: by(vote, [[-520, 340, 200], [-517, 340, 220], [-460, 340, 300]] as Spot[]), shade: by(vote, [0.3, 0.9, 0.4]), inside: true },
+      // На телефоне намет не поместится: сначала картонка, потом сразу білборд. Столбы уходят за трибуну, на компьютере — за будку.
+      vote > 0 && { id: 'vote_far', art: vote > 2 ? 'vote_3' : 'vote_1', lore: 'vote', perch: vote > 2 ? [0.5, 0.52, -0.52] : [0.36, 0.34, -0.21] },
+      { id: 'house', art: by(house + 1, ['doghouse_1', 'hq_2', 'hq_3', 'hq_4']), lore: 'sapper', at: [by(house + 1, [-560, -580, -590, -590]), 520, by(house + 1, [280, 370, 350, 370, 400])], phone: [-345, 12, by(house + 1, [190, 240, 240, 260, 290])], shade: 0.9, inside: true },
+      cheese > 0 && { id: 'cheese', art: `cheese_${Math.min(cheese, 4)}`, lore: 'cheese', at: [-385, 12, by(cheese, [120, 150, 180, 200, 215, 230])], phone: [742, 560, by(cheese, [140, 175, 205, 230])] },
+      mina > 0 && { id: 'mina', art: `mina_${mina}`, near: true, at: by(mina, [[610, 590, 240], [606, 590, 310], [606, 590, 310]] as Spot[]), shade: 0.9, inside: true },
+      cat > 0 && { id: 'cat', art: by(cat, ['cat_peek', 'cat_2', 'cat_3', 'cat_4']), table: [0.6, by(cat, [0.27, 0.3, 0.28, 0.37])] },
     ];
   },
 
-  // Фліпчарт — это сама трибуна, стрелку с него рисует ui/arrow.ts. Стрим обрастает светом, камерой, чашками и котом.
+  // Фліпчарт — это сама трибуна, стрелку с него рисует ui/arrow.ts. Дверь за каждый стрим, до тридцать третьей.
   arestovych: (n) => {
-    const stream = rung(n('auto'));
+    const corner = n('offline');
+    const calm = rung(n('crit'), [1, 5]);
+    const last = Math.min(n('auto'), 33);
     return [
-      stream > 4 && { id: 'lamp_2', art: 'stream_lamp', at: [-655, 440, 200] },
-      stream > 0 && { id: 'lamp', art: 'stream_lamp', at: [590, 420, 250], phone: [355, 40, 150] },
-      stream > 1 && { id: 'camera', art: 'stream_camera', at: [-545, 560, 240], phone: [450, 40, 135], flip: true },
-      stream > 5 && { id: 'camera_2', art: 'stream_camera', at: [662, 560, 225], phone: [742, 650, 200] },
-      stream > 2 && { id: 'cups', art: 'stream_cups', table: [0.62, 0.13] },
-      stream > 3 && { id: 'cat', art: 'stream_cat', table: [-0.58, 0.3] },
+      ...EXITS.map(([at, phone], i): Maybe => {
+        const number = last - EXITS.length + 1 + i, open = i === EXITS.length - 1;
+        return number > 0 && { id: `exit_${i}`, art: open ? 'exit_open' : 'exit_shut', lore: 'exits', at, phone, text: String(number), quiet: !open, inside: open };
+      }),
+      corner > 0 && { id: 'corner', art: `corner_${corner}`, lore: 'stream', at: by(corner, [[-610, 556, 118], [-582, 560, 390], [-584, 566, 398]] as Spot[]), phone: by(corner, [[-300, 40, 90], [-330, 40, 260], [-330, 40, 280]] as Spot[]), shade: 0.9, inside: true },
+      calm > 0 && { id: 'drops', art: `drops_${calm}`, lore: 'calm', at: by(calm, [[570, 650, 250], [530, 652, 240]] as Spot[]), phone: [742, 660, by(calm, [170, 180])], shade: by(calm, [0.9, 0.8]), inside: true },
+      { id: 'calendar', art: `calendar_${n('dash') + 1}`, lore: 'horizon', table: [0.52, by(n('dash') + 1, [0.32, 0.374, 0.374])] },
     ];
   },
 
-  // Табличка «Дуже» растёт вверх, рядом пункт незламності.
+  // Стопка «дуже» растёт вверх, карты приходят по две, в кресле каждый раз новый гость.
   zelensky: (n) => {
-    const very = rung(n('crit'), CRITS);
-    const warm = rung(n('point'));
+    const very = rung(n('crit'), [1, 3, 5, 7, 9, 10]);
+    const cards = rung(n('crit'), CRITS);
+    const meet = rung(n('auto'), [1, 5, 10]);
+    const nest = rung(n('point'), [1, 5, 10]);
+    const decree = rung(n('click'), [1, 5, 10]);
     return [
-      warm > 4 && { id: 'tent_2', art: 'nezl_tent', at: [-575, 380, 330] },
-      warm > 0 && { id: 'tent', art: 'nezl_tent', at: [625, 360, 320], phone: [738, 500, 230] },
-      warm > 3 && { id: 'stove', art: 'nezl_stove', at: [-712, 470, 150] },
-      warm > 1 && { id: 'kettle', art: 'nezl_kettle', at: [590, 510, 200], phone: [450, 12, 165] },
-      warm > 2 && { id: 'generator', art: 'nezl_generator', at: [700, 575, 175], phone: [628, 338, 150] },
-      warm > 5 && { id: 'tent_3', art: 'nezl_tent', at: [668, 692, 230], flip: true },
-      n('guest') > 0 && { id: 'guest', art: 'patron_idle', at: [-590, 585, 260], phone: [275, 150, 200] },
+      { id: 'wardrobe', art: `wardrobe_${n('dash') + 1}`, lore: 'suit', at: by(n('dash') + 1, [[-590, 250, 290], [-590, 250, 290], [-580, 270, 190]] as Spot[]), shade: 0.8, inside: true },
+      nest > 0 && { id: 'nest', art: `flamingo_${nest}`, lore: 'flamingo', at: by(nest, [[640, 320, 170], [640, 330, 190], [650, 330, 250]] as Spot[]), phone: by(nest, [[690, 380, 160], [690, 380, 180], [690, 390, 220]] as Spot[]), shade: 0.8, inside: true },
+      meet > 0 && { id: 'meet', art: `meet_${meet}`, lore: 'meeting', at: [-651, 566, 270], shade: 0.95, inside: true },
+      decree > 0 && { id: 'decree', art: `parade_${decree}`, lore: 'parade', at: by(decree, [[664, 640, 170], [664, 640, 200], [664, 640, 200]] as Spot[]), shade: 0.8, inside: true },
+      n('guest') > 0 && { id: 'guest', art: 'patron_idle', lore: 'medal', near: true, table: [-0.74, 0.35, -0.56] },
       ...Array.from({ length: very ? very + 1 : 0 }, (_, i): Prop => ({
-        id: `very_${i}`, art: 'plaque', table: [-0.62, 0.27, i * 0.092], text: i === 0 ? DECOR_TEXTS.potuzhno : i === very ? DECOR_TEXTS.veryBig : DECOR_TEXTS.very,
+        id: `very_${i}`, art: 'plaque', lore: 'potuzhno', table: [-0.62, 0.27, i * 0.092], text: i === 0 ? DECOR_TEXTS.potuzhno : i === very ? DECOR_TEXTS.veryBig : DECOR_TEXTS.very,
       })),
+      cards > 0 && { id: 'cards', art: `cards_${cards}`, lore: 'cards', table: [0.6, 0.38] },
     ];
   },
 
-  // Гость садится на все три кресла, волонтеры приносят своё, на экранах всё чаще одно лицо.
+  // Гость один на все кресла, на ушах локшина, графік довіри перевернули, донат полетів. Каналов больше, а новость и ведущая те же,
+  // и за вікном все добре.
   marathon: (n) => {
-    const guest = rung(n('auto'));
-    const help = rung(n('volunteer'));
+    const seats = rung(n('auto'), [1, 5, 10]);
+    const noodles = rung(n('click'), [1, 5, 10]);
+    const trust = rung(n('crit'), CRITS);
+    const donat = rung(n('volunteer'), [1, 5, 10]);
     const channels = n('dash');
-    const chair = (i: number, at: Spot, phone: Spot): Prop =>
-      ({ id: `chair_${i}`, art: guest >= i ? `chair_${i}` : 'chair_empty', at, phone });
     return [
-      channels > 0 && { id: 'tv_1', art: 'host_idle', tv: true, at: [-520, -330, 180], phone: [330, -420, 150] },
-      channels > 0 && { id: 'tv_2', art: 'host_idle', tv: true, at: [560, -330, 200], phone: [530, -420, 150] },
-      channels > 1 && { id: 'tv_3', art: 'host_idle', tv: true, at: [-345, -400, 150] },
-      channels > 1 && { id: 'tv_4', art: 'host_idle', tv: true, at: [350, -400, 170] },
-      channels > 1 && { id: 'tv_5', art: 'host_idle', tv: true, at: [-530, -160, 160], phone: [730, -420, 150] },
-      channels > 1 && { id: 'tv_6', art: 'host_idle', tv: true, at: [600, -150, 170] },
-      chair(1, [512, 270, 124], [285, 25, 160]),
-      chair(2, [618, 270, 124], [425, 25, 160]),
-      chair(3, [724, 270, 124], [565, 25, 160]),
-      help > 1 && { id: 'net', art: 'help_net', at: [700, 455, 180] },
-      n('guest') > 0 && { id: 'guest', art: 'chair_arestovych', at: [-575, 430, 225], phone: [-335, 90, 190] },
-      help > 0 && { id: 'boxes', art: 'help_boxes', at: [535, 480, 170], phone: [738, 410, 170] },
-      help > 2 && { id: 'pickup', art: 'help_pickup', at: [612, 660, 250], phone: [740, 650, 205] },
-      help > 3 && { id: 'drones', art: 'help_drones', at: [-600, 582, 225] },
+      { id: 'window', art: `wallpaper_${channels + 1}`, at: [-452, -196, 350], phone: [400, -262, 260], inside: true },
+      channels > 0 && { id: 'tv_1', art: 'host_head', lore: 'channel', tv: true, at: [560, -330, 200] },
+      channels > 1 && { id: 'tv_2', art: 'host_head', lore: 'channel', tv: true, at: [350, -400, 170] },
+      { id: 'vending', art: `vending_${channels + 1}`, lore: 'channel', at: [690, 128, 205], shade: 0.9, inside: true },
+      { id: 'seats', art: `seats_${seats}`, lore: 'guests', at: [622, 320, 360], phone: [742, 640, 215], shade: 0.95, inside: true },
+      n('guest') > 0 && { id: 'guest', art: 'chair_arestovych', lore: 'adviser', at: [-600, 540, 250], shade: 0.9 },
+      trust > 0 && { id: 'trust', art: `trust_${trust}`, lore: 'poll', at: by(trust, [[686, 640, 176], [686, 640, 180], [684, 640, 200]] as Spot[]), shade: 0.8, inside: true },
+      noodles > 0 && { id: 'noodles', art: `noodles_${noodles}`, lore: 'noodles', table: [-0.62, by(noodles, [0.4, 0.4, 0.5])] },
+      donat > 0 && { id: 'donat', art: `donat_${donat}`, lore: 'satellite', table: [0.62, by(donat, [0.3, 0.42, 0.46])] },
     ];
   },
 
@@ -136,97 +184,105 @@ const ROOMS: Record<SceneId, (n: Levels, houses: boolean[]) => Maybe[]> = {
   tck: (n) => {
     const look = n('dash');
     const line = rung(n('auto'));
+    const phone = rung(n('click'), [1, 5, 10]);
+    const fit = rung(n('crit'), CRITS);
+    const cake = n('support') ? n('guest') + 1 : 0;
     // Очередь бусов, по порядку покупки. С 50 уровня подъезжает ближний, а хвост уходит до горизонта.
     const queue = QUEUE[look]!.slice(0, line + Math.max(0, line - 4))
-      .map(([at, phone], i): Prop => ({ id: `bus_${i}`, art: 'bus_front', at, phone }))
+      .map(([at, phone], i): Prop => ({ id: `bus_${i}`, art: 'bus_front', lore: 'bus', at, phone }))
       .sort((a, b) => a.at![1] - b.at![1]);
     const [posterAt, posterText] = by(Math.max(look, 1), [[[640, 20, 300], DECOR_TEXTS.choose], [[618, 80, 350], DECOR_TEXTS.chosen]] as [Spot, string][]);
+    const signAt = by(look + 1, [[-430, -330, 320], [0, -305, 250], [-490, -335, 290]] as Spot[]);
     return [
-      { id: 'sign', art: 'signboard', at: by(look + 1, [[-430, -330, 320], [0, -305, 250], [-490, -335, 290]] as Spot[]), phone: look ? undefined : [400, -290, 330], text: DECOR_TEXTS.tck, glow: n('support') ? DECOR_TEXTS.sp : undefined, dim: !n('support') },
-      look > 0 && { id: 'poster', art: 'billboard', at: posterAt, text: posterText },
+      n('support') ? { id: 'sign', art: 'signboard_2', lore: 'discount', at: [signAt[0], signAt[1], signAt[2] * 1.08], phone: look ? undefined : [400, -290, 350] }
+        : { id: 'sign', art: 'signboard', lore: 'support', at: signAt, phone: look ? undefined : [400, -290, 330], text: DECOR_TEXTS.tck, dim: true },
+      look ? { id: 'poster', art: 'billboard', lore: 'choose', at: posterAt, text: posterText } : { id: 'poster', art: 'poster', lore: 'concert', at: [470, 250, 150], shade: 0.5 },
       ...(look === 2 ? queue : []),
-      look === 1 && { id: 'van', art: 'tck_van', at: [30, 560, 1640], phone: [40, 600, 1700] },
+      look === 1 && { id: 'van', art: 'tck_van', lore: 'bus', at: [30, 560, 1640], phone: [40, 600, 1700] },
       look === 2 && { id: 'car_left', art: 'tck_police_left', at: [-540, 545, 480], phone: [-600, 640, 640] },
       look === 2 && { id: 'car_right', art: 'tck_police_right', at: [540, 545, 480], phone: [620, 640, 640] },
       ...(look === 2 ? [] : queue),
-      n('guest') > 0 && { id: 'guest', art: 'host_idle', near: true, at: look ? [-500, 655, 220] : [400, 655, 205] },
-      n('crit') > 4 && { id: 'plan', art: 'reports', near: true, at: [look ? 400 : -545, 650, by(rung(n('crit'), CRITS) - 2, [130, 150, 170, 190])] },
-      n('bodycam') > 0 && { id: 'bodycam', art: 'bodycam', table: [-0.42, 0.15, -0.34] },
+      phone > 0 && { id: 'reserve', art: `reserve_${phone}`, lore: 'reserve', near: true, at: by(phone, [[-690, 560, 150], [-650, 560, 228], [-690, 560, 158]] as Spot[]), phone: by(phone, [[-650, 780, 170], [-610, 780, 270], [-650, 780, 190]] as Spot[]), shade: 0.8, inside: true },
+      n('guest') > 0 && { id: 'guest', art: 'host_idle', lore: 'trust', near: true, at: look ? [-452, 655, 220] : [392, 606, 205] },
+      cake > 0 && { id: 'cake', art: `cake_${cake}`, lore: 'cake', near: true, at: [430, 660, by(cake, [150, 150])], shade: 0.9 },
+      fit > 0 && { id: 'fit', art: `fit_${fit}`, lore: 'fit', near: true, at: by(fit, [[660, 650, 130], [650, 650, 220], [640, 650, 290]] as Spot[]), shade: 0.9, inside: true },
+      n('bodycam') > 0 && { id: 'bodycam', art: 'bodycam', lore: 'camera', table: [-0.42, 0.15, -0.34] },
     ];
   },
 
-  // Стена рукопожатий, транши на улитках, пакет в пакете.
-  partners: (n) => {
-    const photos = rung(n('crit'), CRITS);
-    const snails = rung(n('auto'));
+  // Одно рукопожатие на годы, один транш на улитке, пакет с пакетами и самолёт, который надо собрать самому.
+  // Занепокоєння покупают один раз, поэтому дальше двери и рамки меняются сами, по очереди.
+  partners: (n, { worry }) => {
+    const visit = rung(n('crit'), CRITS);
+    const snail = rung(n('auto'), [1, 5, 10, 15]);
+    const jet = rung(n('click'), [1, 5, 10]);
+    const door = rung(worry, [0, 3, 6]);
+    const frames = rung(worry, [1.5, 4.5, 7.5]);
     const look = by(n('dash', 'zelensky') + 1, ['zelensky_idle', 'zelensky_polo_idle', 'zelensky_notsuit_idle']);
     return [
-      photos > 0 && { id: 'photo_1', art: 'photo_1', at: [-525, -300, 210], phone: [330, -440, 170] },
-      photos > 1 && { id: 'photo_2', art: 'photo_2', at: [600, -330, 170], phone: [500, -400, 120] },
-      photos > 2 && { id: 'photo_3', art: 'photo_3', at: [630, -120, 230], phone: [680, -430, 170] },
-      photos > 3 && { id: 'photo_4', art: 'photo_4', at: [-545, -90, 160] },
-      photos > 4 && { id: 'photo_5', art: 'photo_2', at: [-345, -420, 120], flip: true },
-      photos > 5 && { id: 'photo_6', art: 'photo_1', at: [390, -400, 180], flip: true },
-      // Стоит за трибуной, ноги за крышкой.
-      n('guest') > 0 && { id: 'guest', art: look, at: [-345, 75, 240], phone: [345, 45, 220] },
-      n('dash') > 0 && { id: 'bag', art: `bag_${n('dash')}`, at: [-560, 470, by(n('dash'), [210, 270])], phone: [740, 560, by(n('dash'), [160, 205])] },
-      n('click') > 4 && { id: 'reports', art: 'reports', at: [600, 440, by(rung(n('click')) - 1, [170, 200, 230, 260])] },
-      snails > 4 && { id: 'snail_big', art: 'snail', at: [650, 600, 240], flip: true },
-      snails > 5 && { id: 'snail_huge', art: 'snail', at: [-615, 592, 250] },
-      snails > 0 && { id: 'snail_1', art: 'snail', table: [0.47, 0.155] },
-      snails > 1 && { id: 'snail_2', art: 'snail', table: [0.325, 0.14] },
-      snails > 2 && { id: 'snail_3', art: 'snail', table: [-0.66, 0.19] },
-      snails > 3 && { id: 'snail_4', art: 'snail', table: [-0.44, 0.16] },
+      // На телефоне стена одна: картину сменяет рамка.
+      visit > 0 && { id: 'visit', art: `visit_${visit}`, at: [-446, -228, 300], phone: frames ? undefined : [620, -366, 240], inside: true },
+      frames > 0 && { id: 'frames', art: `frames_${frames}`, lore: 'frame', at: [570, -170, 320], phone: [620, -368, 260], inside: true },
+      n('guest') > 0 && { id: 'guest', art: look, lore: 'thanks', at: [-524, 330, 190], phone: [345, 45, 220], shade: 0.45 },
+      door > 0 && { id: 'door', art: `door_${door}`, lore: 'nato', at: by(door, [[650, 330, 200], [642, 330, 270], [642, 330, 270]] as Spot[]), phone: by(door, [[742, 340, 150], [742, 340, 200], [742, 340, 200]] as Spot[]), shade: 0.9, inside: true },
+      jet > 0 && { id: 'jet', art: `gripen_${jet}`, lore: 'jet', at: by(jet, [[-616, 572, 310], [-616, 572, 320], [-634, 568, 296]] as Spot[]), shade: 0.95, inside: true },
+      snail > 0 && { id: 'snail', near: true, art: by(snail, ['snail', 'snail', 'snail_3', 'snail_4']), lore: by(snail, ['shells', 'shells', 'shells', 'frozen'] as const), at: [by(snail, [560, 580, 600, 610]), 650, by(snail, [180, 250, 230, 300])], phone: by(snail, [[740, 560, 130], [740, 570, 170], [740, 580, 170], [740, 605, 200]] as Spot[]), shade: 0.9, inside: true },
+      n('dash') > 0 && { id: 'bag', art: `bag_${n('dash')}`, lore: 'packages', table: [-0.6, by(n('dash'), [0.27, 0.33])] },
     ];
   },
 
-  // Двор сначала пустой. Дома и золото приходят с покупками, а отданный НАБУ дом стоит опечатанный.
-  mindich: (n, houses) => {
-    const gate = rung(n('click'));
-    const share = rung(n('auto'));
-    const cash = rung(n('crit'), CRITS);
+  // Двор сначала пустой. Стиралка, киоск и ворожка приходят с папками, отданный НАБУ дом стоит опечатанный. Ворота, розпил и потоки
+  // растут с покупками. Дома видно за воротами.
+  mindich: (n, { houses }) => {
+    const gates = rung(n('click'), [1, 5, 10]);
+    const saw = rung(n('auto'), [1, 5, 10]);
+    const flow = rung(n('crit'), CRITS);
+    const oracle = rung(n('dynasty'), [1, 3, 5]);
     const PLOTS: [Spot, Spot][] = [
-      [[-495, 0, 290], [-360, -80, 320]], [[555, 40, 320], [325, -80, 340]], [[-540, 290, 290], [730, 330, 230]],
-      [[640, 250, 310], [580, -80, 270]], [[-300, 0, 180], [-235, -80, 190]],
+      [[-530, 0, 240], [-360, -80, 320]], [[530, 20, 260], [325, -80, 340]], [[-575, 140, 210], [730, 330, 230]],
+      [[690, 160, 250], [580, -80, 270]], [[-345, -4, 150], [-235, -80, 190]],
     ];
     return [
-      ...houses.map((sealed, i): Prop => ({ id: `house_${i}`, art: `house_${i + 1}`, at: PLOTS[i]![0], phone: PLOTS[i]![1], sealed })),
-      gate > 2 && { id: 'toilet', art: 'rich_toilet', at: [-600, 460, 170] },
-      cash > 0 && { id: 'cash', art: 'rich_cash', at: [570, 420, 240], phone: [738, 455, 200] },
-      gate > 3 && { id: 'yacht', art: 'rich_yacht', at: [712, 392, 150] },
-      gate > 1 && { id: 'lion_1', art: 'rich_lion', at: [-540, 590, 150] },
-      gate > 1 && { id: 'lion_2', art: 'rich_lion', at: [470, 590, 150], flip: true },
-      cash > 1 && { id: 'bars', art: 'rich_bars', at: [690, 520, 200] },
-      cash > 2 && { id: 'chest', art: 'rich_chest', at: [610, 630, 200] },
-      gate > 4 && { id: 'car', art: 'rich_car', at: [-480, 660, 280] },
-      share > 0 && { id: 'champagne', art: 'rich_champagne', table: [0.36, 0.13] },
-      share > 1 && { id: 'ring', art: 'rich_ring', table: [-0.42, 0.17] },
-      share > 2 && { id: 'crown', art: 'rich_crown', table: [-0.66, 0.2] },
-      share > 3 && { id: 'vase', art: 'rich_vase', at: [430, -5, 110] },
-      n('guest') > 0 && { id: 'guest', art: 'bus_front', at: [-440, 170, 270], phone: [-345, 90, 240] },
+      ...houses.map((sealed, i): Prop => ({ id: `house_${i}`, art: `house_${i + 1}`, lore: 'dynasty', at: PLOTS[i]![0], phone: PLOTS[i]![1], sealed })),
+      gates > 0 && { id: 'gates', art: `gates_${gates}`, lore: 'gates', at: by(gates, [[620, 200, 250], [620, 200, 250], [620, 200, 330]] as Spot[]), shade: 0.95, inside: true },
+      n('guest') > 0 && { id: 'guest', art: 'bus_front', lore: 'late', at: [-440, 250, 150], phone: [-345, 90, 240] },
+      n('carthage') > 0 && { id: 'bank', art: `kiosk_${n('carthage')}`, lore: 'bank', at: [-548, 360, by(n('carthage'), [190, 195, 180])], phone: [742, 140, by(n('carthage'), [200, 205, 205])], shade: 0.8, inside: true },
+      flow > 0 && { id: 'flow', art: `flow_${flow}`, lore: 'laundry', at: [616, 392, by(flow, [300, 330, 340])], shade: 0.95, inside: true },
+      n('midas') > 0 && { id: 'laundry', art: `laundry_${n('midas')}`, lore: 'wash', at: [-636, 570, by(n('midas'), [170, 270, 270])], phone: [742, 740, by(n('midas'), [130, 210, 210])], shade: 0.85, inside: true },
+      oracle > 0 && { id: 'oracle', art: `oracle_${oracle}`, lore: 'oracle', near: true, at: by(oracle, [[540, 652, 200], [534, 652, 270], [530, 652, 260]] as Spot[]), perch: [0.648, by(oracle, [0.26, 0.33, 0.3]), 0.19], shade: 0.9 },
+      saw > 0 && { id: 'saw', art: `saw_${saw}`, lore: 'saw', near: true, at: by(saw, [[-398, 652, 220], [-394, 652, 250], [-394, 652, 280]] as Spot[]), shade: 0.9 },
     ];
   },
 
-  // Перед картой поле: по нему трактора тянут трофеи к трибуне, на меже встают столбы, а на 100 уровне приходит поезд.
-  border: (n) => {
-    const tractors = rung(n('auto'));
-    const posts = rung(n('click'));
+  // Кордон двигают бобры, трактор тянет трофей всё больше, бавовна растёт. За область на полку встаёт трофей, а на колію — поезд.
+  border: (n, { regions }) => {
+    const beavers = rung(n('click'), [1, 5, 10, 15]);
+    const tow = rung(n('auto'), [1, 5, 10]);
+    const cotton = rung(n('crit'), CRITS);
     return [
       { id: 'field', art: 'map_field', at: [0, 1000, 3200], phone: [0, 1560, 6400] },
-      posts > 5 && { id: 'train', art: 'map_train', at: [662, 500, 230] },
-      posts > 0 && { id: 'post_1', art: 'map_post', at: [-500, 480, 104], phone: [728, 462, 90] },
-      posts > 2 && { id: 'post_2', art: 'map_post', at: [-600, 474, 104] },
-      posts > 3 && { id: 'post_3', art: 'map_post', at: [500, 480, 104], flip: true },
-      posts > 4 && { id: 'post_4', art: 'map_post', at: [600, 474, 104], flip: true },
-      tractors > 0 && { id: 'tractor_1', art: 'map_tractor', at: [-592, 562, 250], phone: [758, 560, 210] },
-      tractors > 1 && { id: 'tractor_2', art: 'map_tractor', at: [612, 562, 262], flip: true },
-      tractors > 2 && { id: 'tractor_3', art: 'map_tractor', at: [-690, 506, 170] },
-      tractors > 3 && { id: 'tractor_4', art: 'map_tractor', at: [652, 655, 262], flip: true },
+      regions > 0 && { id: 'shelf', art: 'shelf', at: SHELF, inside: true },
+      ...REGIONS.slice(0, regions).map(({ id }, i): Prop => {
+        const { w, ...thing } = TROPHIES[id];
+        return { id: `trophy_${id}`, ...thing, at: [SHELF[0] + (i - 2.5) * SHELF_STEP, SHELF_TOP, w], on: SHELF, tag: REGION_TEXTS[id].title };
+      }),
+      regions > 0 && { id: 'train', art: 'map_train', lore: 'ticket', at: [-530, 474, 186], text: DECOR_TEXTS.ticket, shade: 0.8 },
+      cotton > 0 && { id: 'cotton', art: `cotton_${cotton}`, lore: 'cotton', at: [by(cotton, [600, 588, 592]), 486, by(cotton, [100, 158, 178])], phone: [by(cotton, [796, 776, 770]), 458, by(cotton, [88, 142, 150])], shade: by(cotton, [0.6, 0.45, 0.4]) },
+      cotton > 1 && { id: 'no_smoking', art: 'no_smoking', lore: 'cotton', at: [722, 500, 92], text: DECOR_TEXTS.noSmoking, shade: 0.3, inside: true },
+      beavers > 0 && { id: 'beavers', art: by(beavers, ['map_post', 'beaver_push', 'beaver_team', 'beaver_break']), lore: 'beavers', at: [by(beavers, [-610, -642, -650, -645]), 578, by(beavers, [110, 182, 276, 212])], phone: [by(beavers, [720, 746, 694, 746]), by(beavers, [560, 596, 596, 596]), by(beavers, [92, 176, 300, 190])], shade: 0.86 },
+      tow > 0 && { id: 'tow', art: by(tow, ['map_tractor', 'tow_ship', 'tow_bridge']), lore: by(tow, ['tank', 'ship', 'bridge'] as const), at: [636, 648, by(tow, [310, 304, 326])], phone: [730, 712, by(tow, [264, 274, 290])], text: tow > 1 ? undefined : DECOR_TEXTS.declare, shade: 0.94, inside: true },
     ];
   },
 };
 
 const onlyReal = (props: Maybe[]) => props.filter((prop): prop is Prop => !!prop);
+
+/** Сколько четвертей пути до следующего героя пройдено. Открыли его — все четыре. */
+function quartersOf(state: GameState, index: number): number {
+  const goal = SCENES[index]!.next, scene = state.scenes[index];
+  if (!goal || !scene || state.scenes.length > index + 1) return 4;
+  return Math.min(3, Math.floor((scene.earned / unit(index) / goal.price) * 4));
+}
 
 /** Все вещи сцены, от дальних к ближним. */
 export function decorOf(state: GameState, index: number): Prop[] {
@@ -236,21 +292,28 @@ export function decorOf(state: GameState, index: number): Prop[] {
     return scene ? level(scene, kind) : 0;
   };
   const houses = state.cases.items.filter(({ kind }) => kind === 'dynasty').map(({ status }) => status === 'seized');
-  return onlyReal(ROOMS[own](n, houses));
+  const { worriedAt, seconds } = state.stats;
+  // Купили ещё до того, как двери и рамки появились: ждать заново незачем.
+  const worry = n('concern') ? (seconds - (worriedAt ?? -Infinity)) / 60 : -1;
+  return onlyReal(ROOMS[own](n, { houses, regions: state.regions, quarters: quartersOf(state, index), worry }));
 }
+
+/** Уровни, на которых картинка вещи может смениться. */
+const TRIED = [...Array.from({ length: 16 }, (_, i) => i), 50, 100];
 
 /** Какие картинки понадобятся сцене, пока её прокачивают до уровня top. Их грузят заранее. */
 export function artsOf(index: number, top = Math.max(...RUNGS)): Set<string> {
   const { id, rows, podium } = SCENES[index]!;
   const names = new Set<string>(podium === 'safe' ? Object.keys(SAFE_BITS) : []);
   // На каждой ступени картинки свои, поэтому складываются все.
-  for (const step of [0, ...CRITS, ...RUNGS].filter((lvl) => lvl <= top)) {
+  for (const step of TRIED.filter((lvl) => lvl <= top)) {
     const n: Levels = (kind, scene = id) => {
       // В каком образе придёт гость, заранее не известно, зато его портрет уже на экране.
       const row = scene === id && rows.find((own) => own.kind === kind);
       return row ? Math.min(step, maxLevel(row)) : 0;
     };
-    for (const { art } of onlyReal(ROOMS[id](n, Array(n('dynasty')).fill(false)))) names.add(art);
+    const extra = { houses: Array<boolean>(n('dynasty')).fill(false), regions: Math.min(step, REGIONS.length), quarters: Math.min(step, 4), worry: step };
+    for (const { art } of onlyReal(ROOMS[id](n, extra))) names.add(art);
   }
   return names;
 }

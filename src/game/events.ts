@@ -50,6 +50,7 @@ export function tickEvents(state: GameState, dt: number, waiting: boolean, rando
   events.silenceIn = Math.max(0, events.silenceIn - dt);
   timers.victory = Math.max(0, timers.victory - dt);
   timers.shashlyk = Math.max(0, timers.shashlyk - dt);
+  timers.sapper = Math.max(0, timers.sapper - dt);
   if (timers.blackout > 0) {
     timers.blackout = Math.max(0, timers.blackout - dt);
     if (timers.blackout === 0) news.push({ what: 'light', points: survive(state) });

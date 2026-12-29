@@ -42,7 +42,9 @@ export function heatAt({ cells }: Field, at: number): Heat {
   return near <= 1 ? 'hot' : near === 2 ? 'warm' : 'cold';
 }
 
-export const isDone = (field: Field) => field.tries <= 0 || field.found === mines;
+/** Все мины нашёл игрок, Патрону ничего не осталось. */
+export const foundAll = (field: Field) => field.found === mines;
+export const isDone = (field: Field) => field.tries <= 0 || foundAll(field);
 
 /** Понюхал клетку. null — уже нюхали или поле пройдено. */
 export function sniff(field: Field, at: number): Find | 'nothing' | null {
@@ -56,10 +58,13 @@ export function sniff(field: Field, at: number): Find | 'nothing' | null {
   return cell.find ?? 'nothing';
 }
 
-/** Поле пройдено. share — какую долю мин нашёл игрок. Возвращает, что за это дали. */
+/** Поле пройдено. share — какую долю мин нашёл игрок. Возвращает, что за это дали. Нашёл все — ещё и доход на минуту сильнее. */
 export function clearField(state: GameState, field: Field | null): { money: number; points: number } {
   const share = field ? field.found / mines : 0;
-  if (share === 1) state.stats.fields++;
+  if (field && foundAll(field)) {
+    state.stats.fields++;
+    state.timers.sapper = B.FIELD.seconds;
+  }
   const money = state.minute * B.FIELD.minutes * share;
   const points = Math.round(nextNeed(state, 'nezlamnist') * B.FIELD.reward * share);
   earn(state, money);

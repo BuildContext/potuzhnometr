@@ -35,7 +35,8 @@ class Puppet {
   private neck = h('div', { class: 'hero__top' }, this.img.neck);
   private head = h('div', { class: 'hero__top' }, this.img.ear_l, this.img.ear_r, this.img.head, this.img.mouth, this.img.lids);
   private figure = h('div', { class: 'hero__figure' }, this.img.arm, this.neck, this.img.body, this.head);
-  private look = '';
+  /** Во что одет прямо сейчас. */
+  look = '';
   private dog = false;
 
   /** Прыжок, % роста. Плюс — вниз, за трибуну. */
@@ -186,6 +187,9 @@ export class Crew {
   readonly els: HTMLElement[] = [this.first.el, this.second.el];
 
   constructor() { this.second.el.hidden = true; }
+
+  /** Во что герой одет прямо сейчас. */
+  get look(): string { return this.first.look; }
 
   /** Возвращает true, если герой переоделся. */
   dress(hero: string, look: string): boolean {

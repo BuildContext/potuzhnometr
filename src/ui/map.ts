@@ -8,7 +8,7 @@ import { svg } from './dom.ts';
 const [W, H] = MAP_BOX;
 
 /** Картинки карты: знаки областей, мины и столб со светом. */
-export const MAP_ARTS = [...REGIONS.map(({ id }) => `emblem_${id}`), 'mine_sign', 'map_light'];
+export const MAP_ARTS = [...REGIONS.map(({ id }) => `emblem_${id}`), 'mine_sign', 'map_light', 'satnav', 'horn'];
 
 /** Карта спрятана почти всю игру, поэтому картинка в ней качается, только когда её пора показать. */
 function wake(el: Element): void {

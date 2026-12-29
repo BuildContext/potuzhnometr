@@ -11,12 +11,15 @@ import { duration, full, plural } from './format.ts';
 import { MapView } from './map.ts';
 import { drawCard, realTime, share } from './share.ts';
 import { play } from './sound.ts';
+import { cut, noMouth, recite } from './voice.ts';
 
 /** Кнопки оживают не сразу: азартный клик их не проскочит. */
 const LOCK_MS = 1100;
 /** Через сколько после появления цифры начинают мигать и сколько мигают, прежде чем таймер покажет 0. */
 const SPIN_AFTER = 500;
-const SPIN_MS = 2200;
+const SPIN_MS = 2800;
+/** Когда вступает голос: на карточке области — после сигнала, в финале — пока мигают цифры, чтобы кончить раньше фанфар. */
+const SAY_AFTER = { region: 1200, final: 350 };
 
 interface Choice {
   text: string;
@@ -67,7 +70,13 @@ export class Milestone {
     return buttons;
   }
 
+  /** Слова и картинка того, кто их произносит: навигатор или репродуктор. Без by строка обычная. */
+  private said(text: string, by?: string): HTMLElement {
+    return h('p', { class: `milestone__said${by ? ' is-aloud' : ''}` }, by ? h('img', { src: art(by), alt: '', draggable: 'false' }) : '', h('span', {}, text));
+  }
+
   hide(): void {
+    if (this.open) cut();
     this.timers.forEach(clearTimeout);
     this.timers = [];
     this.el.hidden = true;
@@ -86,9 +95,10 @@ export class Milestone {
       h('img', { class: 'milestone__emblem', src: art(`emblem_${id}`), alt: '', draggable: 'false' }),
       h('p', { class: 'milestone__top' }, T.regionTop), h('h2', {}, text.title),
       h('div', { class: 'milestone__map' }, this.map.el),
-      h('p', { class: 'milestone__said' }, text.said),
+      this.said(text.said, text.by),
       h('p', { class: 'milestone__gain' }, left ? `${T.regionGain}. ${T.regionLeft(left)}` : T.regionLast), go!));
     this.later(calm.matches ? 0 : 520, () => { this.map.update(state.regions); play('stamp'); });
+    if (text.by) this.later(SAY_AFTER.region, () => recite(`border_${id}`, noMouth));
   }
 
   /** ending — чем кончился этот круг. again — начать новый, stay — остаться на карте. */
@@ -128,9 +138,9 @@ export class Milestone {
     this.el.append(h('div', { class: 'milestone__card' },
       h('img', { class: 'milestone__emblem', src: art('emblem_crimea'), alt: '', draggable: 'false' }),
       h('div', { class: 'final__timer' }, h('small', {}, T.timerTop), h('span', {}, digits, unit)),
-      h('p', { class: 'milestone__top' }, T.finalText(word)), h('h2', {}, title), h('p', { class: 'milestone__said' }, how),
+      this.said(T.finalSaid, 'satnav'), h('h2', {}, title), h('p', { class: 'milestone__said' }, how),
       h('ul', {},
-        tile(T.finalReal, realTime(state)), tile(T.finalPromised, times(stats.promises)),
+        tile(T.finalReal(word), realTime(state)), tile(T.finalPromised, times(stats.promises)),
         tile(T.finalClicks, times(stats.clicks)), tile(T.finalShifts, times(state.offersTaken)),
         // Этого могло и не быть.
         stats.recorded >= 1 ? tile(T.finalRecorded, T.hours(full(Math.floor(stats.recorded)))) : '',
@@ -141,6 +151,7 @@ export class Milestone {
         ...unseen.map((id) => h('span', {}, T.finalHint(ENDING_TEXTS[id].title, ENDING_TEXTS[id].hint)))),
       go!, h('div', { class: 'milestone__row' }, boast!, home!)),
     h('img', { class: 'final__table', src: art('cafe_table'), alt: '', draggable: 'false' }));
+    this.later(SAY_AFTER.final, () => recite('border_final', noMouth));
     if (calm.matches) { stop(); return; }
     // Всю игру табло возвращалось к 2-3. Теперь доходит до нуля.
     for (let ms = 0; ms < SPIN_MS; ms += 110) {

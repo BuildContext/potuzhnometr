@@ -3,8 +3,8 @@ import * as B from '../data/balance.ts';
 import { isFolder, portrait, SCENES, type RowDef, type RowKind } from '../data/scenes.ts';
 import { PODIUM, REGION_TEXTS, SCENE_TEXTS, STEP_TEXTS, T } from '../data/texts.ts';
 import {
-  autoIncome, bulk, canBuy, canReachGoal, critChance, force, goalCost, isLast, isMap, legacyLevels, maxLevel, pointsBoost, price,
-  sourceOf, unit, type Points,
+  autoIncome, bulk, canBuy, canReachGoal, critChance, force, goalCost, isLast, isMap, legacyLevels, MAKERS, maxLevel, pointsBoost,
+  price, sourceOf, unit, type Points,
 } from '../game/economy.ts';
 import { level, sceneAt, type GameState } from '../game/state.ts';
 import { art } from './art.ts';
@@ -18,7 +18,8 @@ interface Handlers {
   buy(row: RowDef, el: HTMLElement, times: number): void;
   /** Открыть следующего героя или сделать шаг на карте. */
   goal(): void;
-  goTo(index: number): void;
+  /** points — за какими очками идём. */
+  goTo(index: number, points?: Points): void;
 }
 
 interface RowView {
@@ -109,8 +110,8 @@ function setEffect(el: Element, text: string): void {
 /** Какая клавиша нажимает строку. Стоит в углу картинки, видно только там, где есть мышь. */
 const key = (n: number) => h('kbd', { class: 'row__key', 'aria-hidden': 'true' }, String(n));
 
-/** Сколько очков уже есть из нужных. Нажатие ведёт к герою, который их приносит. */
-interface NeedView { id: Points; el: HTMLButtonElement; num: HTMLElement; who: HTMLImageElement }
+/** Сколько очков уже есть из нужных. Не хватает — кнопка «Прокачати» ведёт к герою, который их приносит. */
+interface NeedView { id: Points; el: HTMLButtonElement; num: HTMLElement; go: HTMLElement; who: HTMLImageElement }
 
 export class Shop {
   readonly el: HTMLElement;
@@ -132,6 +133,10 @@ export class Shop {
   private needs: NeedView[];
   private empty = h('p', { class: 'shop__empty' }, T.shopEmpty);
   private rows: RowView[] = [];
+  /** За какими очками сюда пришли и какой уровень был у их строки. */
+  private wanted: { id: Points; view: RowView; from: number } | null = null;
+  /** Ярлык над углом этой строки: сколько очков ещё не хватает. */
+  private lack = h('span', { class: 'row__lack' });
   private index = -1;
   private handlers: Handlers;
 
@@ -145,11 +150,12 @@ export class Shop {
       const from = sourceOf(id);
       // lazy: строки очков спрятаны до середины игры, на старте их портретам незачем занимать сеть.
       const who = h('img', { class: 'need__who', loading: 'lazy', src: art(portrait(SCENES[from]!)), alt: '' });
+      const go = h('span', { class: 'need__go' }, T.upgrade);
       const el = h('button', {
         class: 'need', type: 'button', hidden: true, title: `${SCENE_TEXTS[from]!.hero} ${T.gives} ${T[id]}`,
-        onclick: () => this.handlers.goTo(from),
-      }, h('img', { src: art(`icon_${id}`), alt: '' }), h('span', { class: 'need__name' }, T[id]), num, who);
-      return { id, el, num, who };
+        onclick: () => this.handlers.goTo(from, id),
+      }, h('img', { class: 'need__icon', src: art(`icon_${id}`), alt: '' }), h('span', { class: 'need__name' }, T[id]), num, go, who);
+      return { id, el, num, go, who };
     });
     this.el = h('div', { class: 'shop' },
       h('header', { class: 'shop__head' }, this.title, this.note), this.list,
@@ -164,6 +170,7 @@ export class Shop {
 
   private build(state: GameState, index: number): void {
     this.index = index;
+    this.wanted = null;
     const texts = SCENE_TEXTS[index]!;
     setText(this.title, texts.hero);
     setText(this.goalNote, isMap(index) ? T.regionTakes : T.goalTakes(texts.hero));
@@ -242,8 +249,31 @@ export class Shop {
       setText(view.moreCost, T.bulkCost(short(many.cost)));
     }
     this.empty.hidden = scene.seen.length > 0;
+    this.mark(state);
     this.updateGoal(state, index);
     return fresh;
+  }
+
+  /** Пришли сюда за очками: строка, которая их приносит, на виду и подсвечена, пока игрок не уйдёт. */
+  want(state: GameState, id: Points): void {
+    const view = this.rows.find(({ row }) => row.kind === MAKERS[id]);
+    if (!view || view.slot.hidden) return;
+    this.wanted = { id, view, from: level(sceneAt(state, this.index), view.row.kind) };
+    view.slot.append(this.lack);
+    const [box, list] = [view.slot.getBoundingClientRect(), this.list.getBoundingClientRect()];
+    this.list.scrollTop += box.top - list.top - (list.height - box.height) / 2;
+    this.mark(state);
+  }
+
+  /** Зовёт, пока не купили. Дальше только показывает, сколько ещё не хватает. */
+  private mark(state: GameState): void {
+    if (!this.wanted) return;
+    const { id, view: { row, slot }, from } = this.wanted;
+    const left = Math.ceil((goalCost(state)?.[id] ?? 0) - state[id]);
+    slot.classList.toggle('is-wanted', left > 0);
+    slot.classList.toggle('is-calling', left > 0 && level(sceneAt(state, this.index), row.kind) === from);
+    this.lack.classList.toggle('is-enough', left <= 0);
+    setEffect(this.lack, left > 0 ? T.lack(`{${id}}${short(left)}`) : `${T.plenty} {${id}}`);
   }
 
   private updateGoal(state: GameState, index: number): void {
@@ -258,7 +288,7 @@ export class Shop {
     this.goalBar.style.transform = `scaleX(${cost ? Math.min(1, state.balance / total).toFixed(4) : 1})`;
 
     const lacks: string[] = [];
-    for (const { id, el, num, who } of this.needs) {
+    for (const { id, el, num, go, who } of this.needs) {
       const need = cost?.[id] ?? 0;
       el.hidden = !need;
       if (!need) continue;
@@ -266,7 +296,7 @@ export class Shop {
       if (!met) lacks.push(T.lacksOf[id]);
       const source = sourceOf(id);
       setText(num, met ? short(need) : `${short(Math.floor(state[id]))} / ${short(need)}`);
-      who.hidden = met || source === index;
+      go.hidden = who.hidden = met || source === index;
       el.classList.toggle('is-met', met);
       el.classList.toggle('is-short', !met && enough);
       el.disabled = source === index;

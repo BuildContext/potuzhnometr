@@ -24,7 +24,7 @@ export function markEnding(state: GameState): EndingId {
 export const lastSeason = B.SEASON_MULT.length - 1;
 
 /** Новый круг: «2-3 місяці», потом «2-3 роки», и так до бесконечности. Всё с нуля, кроме медалей,
- *  концовок и вопросов, на которые уже ответили. */
+ *  концовок, вопросов, на которые уже ответили, прочитанных подписей к вещам и показанных подсказок. */
 export function newSeason(state: GameState): GameState {
   const fresh = newGame();
   return {
@@ -33,6 +33,8 @@ export function newSeason(state: GameState): GameState {
     medals: state.medals,
     endings: state.endings,
     hinted: state.hinted,
+    lore: state.lore,
+    loreHinted: state.loreHinted,
     quiz: { ...state.quiz, next: fresh.quiz.next },
   };
 }

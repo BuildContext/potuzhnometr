@@ -181,6 +181,12 @@ export const SOUNDS = {
     tone(c, d, { freq: 170, to: 60, len: 0.16, gain: 0.75 });
     hiss(c, d, 0, 0.06, 0.35, 900);
   },
+  /** Вокзал: дін-дон-дін перед объявлением. Удар по металлу: основной тон и два призвука, они гаснут раньше. */
+  chime(c: BaseAudioContext, d: AudioNode) {
+    [784, 659, 523].forEach((freq, i) => {
+      for (const [k, gain, len] of [[1, 0.3, 0.95], [2.01, 0.1, 0.5], [3.02, 0.05, 0.28]] as const) tone(c, d, { freq: freq * k, at: i * 0.34, len, gain });
+    });
+  },
   fanfare(c: BaseAudioContext, d: AudioNode) {
     const notes: [number, number, number][] = [[0, 0, 0.16], [0, 0.17, 0.1], [0, 0.28, 0.1], [5, 0.4, 0.26], [9, 0.62, 0.2], [12, 0.82, 0.8]];
     for (const [n, at, len] of notes) {

@@ -93,6 +93,8 @@ export interface Timers {
   pause: number;
   /** Поймал то, что летело мимо: клики сильнее. */
   caught: number;
+  /** Нашёл на поле все мины сам: доход сильнее. */
+  sapper: number;
 }
 
 /** Чем кончилось: clean — папки отдал, tape — «це монтаж», pause — Конституція стояла на паузе. */
@@ -144,6 +146,10 @@ export interface GameState {
   quiz: { next: number; asked: string[]; right: number };
   /** Подсказку «Є що докупити» на телефоне уже показали: там она закрывает сцену, поэтому только раз. */
   hinted: boolean;
+  /** О каких вещах игрок уже прочитал, откуда шутка: имена из data/lore.ts. */
+  lore: string[];
+  /** Слова «Звідки це?» у значка на вещи уже видел: дальше там только кружок с вопросом. */
+  loreHinted: boolean;
   /** Сколько бонусов выбрано за игру. */
   offersTaken: number;
   /** Набрано примерно за последнюю минуту, в потугах. От этого считается tranche. */
@@ -159,6 +165,8 @@ export interface GameState {
     openedAt: number[];
     /** На какой секунде вернули последнюю область. null — ещё нет. */
     finishedAt: number | null;
+    /** На какой секунде партнери глубоко занепокоїлись. null — ещё нет. */
+    worriedAt: number | null;
     /** Сколько часов наговорили на диктофон. */
     recorded: number;
     /** Сколько секунд Конституція стояла на паузі. */
@@ -203,7 +211,7 @@ export function newGame(): GameState {
     medals: [],
     endings: [],
     still: 0,
-    timers: { victory: 0, shashlyk: 0, himprom: 0, blackout: 0, pause: 0, caught: 0 },
+    timers: { victory: 0, shashlyk: 0, himprom: 0, blackout: 0, pause: 0, caught: 0, sapper: 0 },
     cases: {
       items: [], nextTape: TAPE_FIRST, tapes: 0, heldBack: 0, himprom: 'no', petty: null, pettyDone: [], nextPetty: PETTY.first,
     },
@@ -213,10 +221,12 @@ export function newGame(): GameState {
     scenes: [newScene()],
     view: 0,
     hinted: false,
+    lore: [],
+    loreHinted: false,
     offersTaken: 0,
     minute: 0,
     stats: {
-      seconds: 0, clicks: 0, crits: 0, buys: 0, promises: 0, openedAt: [0], finishedAt: null, recorded: 0, paused: 0,
+      seconds: 0, clicks: 0, crits: 0, buys: 0, promises: 0, openedAt: [0], finishedAt: null, worriedAt: null, recorded: 0, paused: 0,
       caught: 0, silences: 0, beavers: 0, bills: 0, fields: 0, away: 0, still: 0, shamed: false,
     },
   };
