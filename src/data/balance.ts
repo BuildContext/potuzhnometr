@@ -214,11 +214,12 @@ export const FIELD = { cols: 5, rows: 4, mines: 3, tries: 6, bones: 1, junk: 3, 
 /* Числа миниигр. Пара [в начале, в конце] — игра разгоняется. easier — насколько легче после каждого пожара. Подобраны
    по придуманным игрокам в tests/minis.test.ts: внимательный проходит почти всегда, кто тычет наугад — нет. */
 
-/** «Арестовалол». Стрелка от 0 (спит) до 1 (паника), продержаться seconds секунд. news — на сколько толкает новость, drop — капля. */
+/** «Арестовалол». Стрелка от 0 (спит) до 1 (паника), продержаться seconds секунд. news — на сколько толкает новость, drop — капля.
+ *  show — новость стоит на месте, чтобы её прочли: lead — за сколько секунд до толчка появилась, stay — сколько висит после, places — мест. */
 export const DROPS = {
   seconds: 12, start: 0.45, calm: [0.24, 0.72], drift: 0.1,
   news: { low: 0.14, mid: 0.26, big: 0.42 }, every: [1.5, 0.95], shove: 0.45,
-  drop: { size: 0.14, flight: 0.34, shove: 0.22 }, easier: 0.12,
+  drop: { size: 0.14, flight: 0.34, shove: 0.22 }, easier: 0.12, show: { lead: 0.5, stay: 2.6, places: 3 },
 } as const;
 /** «Карти є»: по раундам — сколько раз меняют карты местами и за сколько секунд каждую пару. */
 export const CARDS = { rounds: [{ swaps: 5, seconds: 0.46 }, { swaps: 7, seconds: 0.35 }, { swaps: 9, seconds: 0.27 }], easier: 0.16 } as const;
@@ -250,10 +251,13 @@ export const ROUTE = {
 export const JIGSAW = { seconds: 22, back: 0.04, slip: 0.06, near: 42, again: 0.3, easier: 0.16 } as const;
 /** «Стіна». Готово start кирпичей из cols × rows: это и есть 51,4%. every — через сколько секунд новая рука, hand — сколько она
  *  тянется, держится и несёт. stock и supply — сколько кирпичей на поддоне и как часто подвозят. mason и rich — как часто приходит
- *  свой и недоторканный. again и each — новый срок после промаха. */
+ *  свой и недоторканный. again и each — новый срок после промаха. cursor — поблажки мыши и тачпаду: pace — во сколько раз всё
+ *  медленнее, near и side — за сколько столбиков достаёт до руки и до пустого места, pity — во сколько раз тише руки после каждой
+ *  кражи, но не больше most. */
 export const WALL = {
   cols: 7, rows: 5, start: 18, seconds: 21, first: 0.8, every: [0.95, 0.5], hand: { down: 0.8, hold: 0.42, up: 0.6 }, hurry: 0.28,
   stock: 3, supply: 0.78, ouch: 0.5, mason: 0.2, rich: 0.24, again: 7, each: 0.95, easier: 0.14,
+  cursor: { pace: 1.6, near: 0.75, side: 0.75, pity: 1.05, most: 1.25 },
 } as const;
 
 /** «Єнот летить додому». Точки мира, 0 — вода. lift и fall — как тянут дрон и земля, fast — быстрее не бывает, hang — сколько

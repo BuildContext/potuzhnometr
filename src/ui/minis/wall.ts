@@ -1,8 +1,8 @@
 // «Стіна»: семь столбиков кирпичей, сверху тянутся руки. Правила — game/minis/wall.ts.
 import { WALL } from '../../data/balance.ts';
 import { WALL_BOARD, WALL_OUCH, WALL_SAID } from '../../data/minis.ts';
-import { extend, FULL, laid, newWall, percent, tapWall, tickWall, type Hand, type Wall } from '../../game/minis/wall.ts';
-import { calm, h, replay, setText } from '../dom.ts';
+import { aim, extend, FULL, laid, newWall, percent, rowOf, spot, tapWall, tickWall, type Hand, type Wall } from '../../game/minis/wall.ts';
+import { calm, cursor, h, replay, setText } from '../dom.ts';
 import type { Game, GameKind, Play } from '../mini.ts';
 import { play as sound } from '../sound.ts';
 import { clamp, pic, put, say, smooth, swap } from './kit.ts';
@@ -23,11 +23,18 @@ class WallGame implements Game {
   private wall: Wall;
   private pile = h('div', { class: 'mini-wall__pile' });
   private bricks: HTMLImageElement[][];
+  /** Чертёж стены: пунктиром всё, чего ещё нет, а куда кирпич ляжет сейчас — ярче. */
+  private slots = Array.from({ length: WALL.cols }, () => Array.from({ length: WALL.rows }, () => h('i', { class: 'mini-wall__slot' })));
   private stock = h('div', { class: 'mini-wall__stock' }, pic('brick_pallet'));
   private fresh = Array.from({ length: WALL.stock }, (_, i) => pic(`brick_${1 + (i % BRICKS)}`, 'mini-wall__spare'));
   private due = h('span');
   private board = h('div', { class: 'mini-wall__board' }, pic('wall_board'), h('p', {}, h('b', {}, WALL_BOARD.title), this.due));
   private words = h('p', { class: 'mini__bubble is-above mini-wall__words' });
+  private keys = Array.from({ length: WALL.cols }, (_, i) => h('kbd', { class: 'mini-wall__key', 'aria-hidden': 'true' }, String(i + 1)));
+  /** Рамка там, куда попадёт нажатие. */
+  private mark = h('i', { class: 'mini-wall__mark', hidden: true });
+  /** Где курсор, в столбиках от левого края. null — целятся пальцем. */
+  private at: number | null = null;
   private arms = new Map<number, Arm>();
   private ouch = 0;
   private late = false;
@@ -35,11 +42,11 @@ class WallGame implements Game {
 
   constructor(play: Play) {
     this.play = play;
-    this.wall = newWall(Math.random, play.ease);
+    this.wall = newWall(Math.random, play.ease, cursor.matches);
     this.bricks = Array.from({ length: WALL.cols }, (_, col) => Array.from({ length: WALL.rows }, (_, row) => pic(`brick_${1 + ((col * 5 + row * 3) % BRICKS)}`, 'mini-wall__brick')));
-    this.pile.append(...this.bricks.flat());
+    this.pile.append(...this.slots.flat(), ...this.bricks.flat());
     this.stock.append(...this.fresh);
-    play.world.append(this.board, this.pile, this.stock, this.words);
+    play.world.append(this.board, this.pile, this.stock, ...this.keys, this.mark, this.words);
     this.words.hidden = true;
     this.build();
     this.tell();
@@ -60,13 +67,16 @@ class WallGame implements Game {
     this.size.x = (w - wide * (WALL.cols + 0.5)) / 2;
     const { x, base, h: tallBrick } = this.size;
     this.bricks.forEach((col, c) => col.forEach((el, r) => {
-      Object.assign(el.style, { width: `${wide + 1}px`, height: `${tallBrick + 1}px`, left: `${x + (c + (r % 2 ? 0.5 : 0)) * wide}px`, top: `${base - (r + 1) * tallBrick}px` });
+      const [left, top] = [x + (c + (r % 2 ? 0.5 : 0)) * wide, base - (r + 1) * tallBrick];
+      Object.assign(el.style, { width: `${wide + 1}px`, height: `${tallBrick + 1}px`, left: `${left}px`, top: `${top}px` });
+      Object.assign(this.slots[c]![r]!.style, { width: `${wide - 6}px`, height: `${tallBrick - 6}px`, left: `${left + 3}px`, top: `${top + 3}px` });
     }));
     // Поддон и щит стоят на земле: лёжа по бокам, а стоя — за стеной, над её последним рядом.
     const side = tall ? 220 : Math.min(210, x + 20);
     const foot = tall ? base - (WALL.rows + 0.25) * tallBrick : high - low - 8;
     this.stock.style.width = `${side}px`;
     put(this.stock, tall ? 14 : 10, foot);
+    this.keys.forEach((el, i) => put(el, this.columnX(i, 0), base + tallBrick * 0.42));
     this.board.style.width = `${tall ? 250 : Math.min(230, x + 30)}px`;
     put(this.board, w - (tall ? 262 : Math.min(230, x + 30) + 6), foot);
     put(this.words, tall ? 130 : side / 2 + 10, foot - side * 0.86);
@@ -75,7 +85,11 @@ class WallGame implements Game {
     this.frame(0, 0, false);
   }
 
+  hover(at: { x: number; y: number } | null): void { this.at = at && (at.x - this.size.x) / this.size.w; }
+
   press(x?: number, y?: number): void {
+    // Курсор бьёт туда, где рамка, — и нажатием, и пробелом.
+    if (this.at !== null) { const to = aim(this.wall, this.at); if (to) this.tap(to.col); return; }
     if (x === undefined || y === undefined) return;
     const { x: left, base, w, h: tallBrick } = this.size;
     // Рука длинная: бить можно куда угодно, лишь бы по ней.
@@ -120,13 +134,15 @@ class WallGame implements Game {
   /** Новый кирпич падает сверху и ложится. */
   private drop(col: number, row: number): void { if (!calm.matches) replay(this.bricks[col]![row]!, 'is-laid'); }
 
-  /** За какой ряд взялась рука. С кирпичом — тот, откуда он или куда ляжет, без него — самый верхний. */
-  private row = ({ col, brick }: Hand): number => Math.max(0, this.wall.cols[col]! - (brick ? 0 : 1));
-
-  private columnX(col: number, row: number): number { return this.size.x + (col + 0.5 + (row % 2 ? 0.5 : 0)) * this.size.w; }
+  private columnX(col: number, row: number): number { return this.size.x + spot(col, row) * this.size.w; }
 
   private build(): void {
-    this.bricks.forEach((col, c) => col.forEach((el, r) => { el.hidden = r >= this.wall.cols[c]!; }));
+    this.bricks.forEach((col, c) => col.forEach((el, r) => {
+      const high = this.wall.cols[c]!;
+      el.hidden = r >= high;
+      this.slots[c]![r]!.hidden = r < high;
+      this.slots[c]![r]!.classList.toggle('is-next', r === high);
+    }));
     this.fresh.forEach((el, i) => { el.hidden = i >= this.wall.stock; });
   }
 
@@ -146,16 +162,31 @@ class WallGame implements Game {
       else if (end) { this.late = true; this.play.miss(end, 900); }
     }
     setText(this.due, WALL_BOARD.due(Math.max(0, Math.ceil(wall.due - wall.time))));
-    this.reach(dt);
+    this.reach(dt, on);
+    this.point(on);
   }
 
-  /** Руки: появились, потянулись, ушли. После конца они просто уезжают вверх. */
-  private reach(dt: number): void {
+  /** Курсор маленький, а ряды сдвинуты на полкирпича: рамка заранее показывает, ляжет кирпич или достанется руке. */
+  private point(on: boolean): void {
+    const { wall, size, mark } = this;
+    const to = on && this.at !== null ? aim(wall, this.at) : null;
+    mark.hidden = !to || to.hand?.kind === 'mason';
+    if (!to || mark.hidden) return;
+    const arm = to.hand && this.arms.get(to.hand.id);
+    mark.className = `mini-wall__mark${arm ? ' is-hand' : wall.stock ? '' : ' is-empty'}`;
+    mark.style.width = `${size.w * (arm ? 0.94 : 1)}px`;
+    mark.style.height = `${arm ? size.w * 0.94 : size.h}px`;
+    const row = wall.cols[to.col]!;
+    if (arm) put(mark, arm.x, Math.max(this.play.top + size.w * 0.3, arm.y - size.w * 0.36)); else put(mark, this.columnX(to.col, row), size.base - (row + 0.5) * size.h);
+  }
+
+  /** Руки: появились, потянулись, ушли. После конца новых нет, а та, что получила, улетает и больше не возвращается. */
+  private reach(dt: number, on: boolean): void {
     const { wall, size } = this;
     const { top } = this.play;
     const live = new Set(wall.hands.map(({ id }) => id));
     for (const hand of wall.hands) {
-      if (this.arms.has(hand.id)) continue;
+      if (!on || hand.stage !== 'down' || this.arms.has(hand.id)) continue;
       const img = pic(POSES[hand.kind][hand.brick ? 1 : 0]);
       const el = h('div', { class: `mini-wall__arm is-${hand.kind}` }, h('i'), img);
       el.style.width = `${size.w * HAND}px`;
@@ -165,7 +196,7 @@ class WallGame implements Game {
     }
     for (const [id, arm] of this.arms) {
       const { hand, el, img } = arm;
-      const row = this.row(hand);
+      const row = rowOf(wall, hand);
       const goal = size.base - (hand.brick ? row : row + 1 - GRIP) * size.h;
       const share = clamp(hand.time / (hand.stage === 'ouch' ? WALL.ouch : WALL.hand[hand.stage] * 0.86), 0, 1);
       const start = top - size.h;

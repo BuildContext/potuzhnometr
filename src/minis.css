@@ -132,13 +132,18 @@
 .mini-drops__needle { transform-box: view-box; transform-origin: 230px 222px; }
 .mini-drops__jar { translate: -50% -80%; transform-origin: 50% 80%; }
 .mini-drops__drop { width: 20px; height: 20px; margin: -10px; border: 3px solid var(--ink); border-radius: 0 55% 50% 55%; background: #c8743a; rotate: 45deg; }
+/* Новости стоят на местах, чтобы их успели прочесть: появились, вспыхнули по краю, когда подействовали, и погасли. */
 .mini-drops__news {
-  z-index: 3; padding: .28em .7em .34em; translate: -100% -50%; border: 4px solid var(--ink); border-radius: 13px; background: #fff8ea; box-shadow: 0 4px 0 var(--ink);
-  font-size: max(24px, calc(15px * var(--px))); font-weight: 800; line-height: 1.1; white-space: nowrap;
+  --most: 34px; z-index: 5; padding: .3em .7em .36em; translate: -50% -50%; border: 4px solid var(--ink); border-radius: 13px; background: #fff8ea; box-shadow: 0 4px 0 var(--ink);
+  font-size: clamp(27px, calc(15px * var(--px)), var(--most)); font-weight: 800; line-height: 1.1; white-space: pre; text-align: center; transition: opacity .2s; animation: news .12s;
 }
+.is-tall .mini-drops__news { --most: 28px; }
 .mini-drops__news.is-mid { background: #ffc34d; }
-.mini-drops__news.is-big { background: var(--brick); color: #fff8ea; font-size: max(30px, calc(18px * var(--px))); }
-.mini-drops__news.is-hit { opacity: 0; scale: 1.25; transition: opacity .22s, scale .22s; }
+.mini-drops__news.is-big { background: var(--brick); color: #fff8ea; font-size: clamp(31px, calc(18px * var(--px)), calc(var(--most) + 4px)); }
+.mini-drops__news.is-hit { animation: news-hit .45s ease-out; }
+.mini-drops__news.is-gone { opacity: 0; }
+@keyframes news { from { opacity: 0; } }
+@keyframes news-hit { from { box-shadow: 0 4px 0 var(--ink), 0 0 0 9px #fff8ea; } to { box-shadow: 0 4px 0 var(--ink), 0 0 0 3px rgb(255 248 234 / 0); } }
 .mini-drops__table { border-top: 5px solid var(--ink); background: repeating-conic-gradient(#fbeed3 0 25%, #cf5a34 0 50%) 0 0 / 56px 56px; }
 .mini-lady { width: 0; height: 0; pointer-events: none; }
 .mini-lady__part { position: absolute; left: 0; top: 0; width: 0; height: 0; }
@@ -412,6 +417,15 @@
 .mini-wall__board p { position: absolute; inset: 27.5% 12.2% 27.8% 12.5%; display: grid; place-content: center; margin: 0; font-size: max(18px, calc(12px * var(--px))); font-weight: 700; line-height: 1.15; text-align: center; }
 .mini-wall__board b { font: 1.05em/1.15 var(--display); }
 .mini-wall__words { z-index: 5; }
+.mini-wall__key { min-width: 30px; padding: 1px 0 3px; border: 3px solid var(--ink); border-radius: 9px; background: #fff8ea; box-shadow: 0 3px 0 var(--ink); color: var(--ink); font: 700 19px/1.15 'Rubik Variable', sans-serif; text-align: center; translate: -50% -50%; pointer-events: none; }
+@media not ((hover: hover) and (pointer: fine)) { .mini-wall__key { display: none; } }
+/* Чертёж стены: чего ещё нет — пунктир, куда ляжет следующий — светится. */
+.mini-wall__slot { position: absolute; box-sizing: border-box; border: 3px dashed rgb(43 28 18 / .42); border-radius: 9px; background: rgb(255 248 234 / .2); pointer-events: none; }
+.mini-wall__slot.is-next { border-color: var(--ink); background: rgb(255 212 94 / .74); animation: slot .9s ease-in-out infinite alternate; }
+@keyframes slot { from { opacity: .66; } }
+.mini-wall__mark { z-index: 3; box-sizing: border-box; border: 5px solid #ffd45e; border-radius: 11px; box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 3px var(--ink); translate: -50% -50%; pointer-events: none; }
+.mini-wall__mark.is-empty { opacity: .45; }
+.mini-wall__mark.is-hand { border-radius: 50%; }
 
 /* ---------- «Демонтаж» ---------- */
 
@@ -480,5 +494,5 @@
 [data-calm] :is(.mini__splash, .mini-bridge__boom) { animation: hold .8s !important; }
 [data-calm] .mini-bridge__boom.is-wide { display: none; }
 [data-calm] .mini-bridge__proud { animation: none; }
-[data-calm] :is(.mini-jigsaw__piece, .mini-wall__brick) { animation: none; }
+[data-calm] :is(.mini-jigsaw__piece, .mini-wall__brick, .mini-wall__slot, .mini-drops__news) { animation: none; }
 @keyframes hold { 0%, 88% { opacity: 1; } 100% { opacity: 0; } }

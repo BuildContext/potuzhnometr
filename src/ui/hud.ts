@@ -71,8 +71,8 @@ export class Hud {
 
   bump(): void { replay(this.balance, 'is-bump'); }
 
-  /** Счётчик не прыгает, а быстро догоняет: покупку и транш видно глазами. */
-  frame(state: GameState, dt: number): void {
+  /** Счётчик не прыгает, а быстро догоняет: покупку и транш видно глазами. covered — табло закрыто миниигрой или завесой: хлопать ему незачем. */
+  frame(state: GameState, dt: number, covered = false): void {
     const target = state.balance / unit(state.view);
     const gap = target - this.shownBalance;
     this.shownBalance = Math.abs(gap) < 1 ? target : this.shownBalance + gap * Math.min(1, dt * 14);
@@ -81,7 +81,8 @@ export class Hud {
     setText(this.balance, heap ? T.heap : full(this.shownBalance));
     setText(this.unitName, heap ? UNITS[state.view]!.of : UNITS[state.view]!.name);
     this.fit();
-    if (performance.now() > this.nextFlip) this.flip();
+    if (covered) this.nextFlip = Math.max(this.nextFlip, performance.now() + 5000);
+    else if (performance.now() > this.nextFlip) this.flip();
   }
 
   /** «41,8 млрд терапотуг» на телефоне вытолкнул бы таймер под кнопку меню. Не помещается — единица прячется. */
