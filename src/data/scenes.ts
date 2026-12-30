@@ -31,11 +31,16 @@ export interface Cost {
 
 export type SceneId = keyof typeof B.SCENE_PRICE_MULT;
 
+/** voice — с чего начинаются имена его записей: assets/voice/<voice>_1.m4a. */
+export interface CastMember { hero: string; voice: string }
+
 export interface SceneDef {
   /** Он же имя трека: assets/music/<id>.m4a. Нет файла — на сцене тихо. */
   id: SceneId;
   /** Префикс картинок героя: <hero>_idle, _head, _body, _arm. */
   hero: string;
+  /** На трибуне меняются люди: следующий выходит с каждым уровнем «Ривка». Их слова — SceneText.cast. */
+  cast?: CastMember[];
   /** Картинка в кружке и у цели, если это не сам герой. */
   portrait?: string;
   /** Другой образ героя после каждого уровня «Ривка». */
@@ -56,6 +61,8 @@ export interface SceneDef {
   needsHidnist?: boolean;
   /** Сколько стоит открыть следующую сцену, price в единицах этой. null — карта: вместо сцены области. */
   next: Cost | null;
+  /** Миниигра, которую герой проходит, прежде чем выпустит следующего. */
+  mini?: B.MiniId;
 }
 
 export const portrait = (scene: SceneDef) => scene.portrait ?? `${scene.hero}_idle`;
@@ -80,6 +87,7 @@ export const SCENES: SceneDef[] = [
       { kind: 'crit', icon: 'item_bark', price: B.CRIT },
     ],
     next: B.OPEN.arestovych,
+    mini: 'field',
   },
   {
     id: 'arestovych',
@@ -97,6 +105,7 @@ export const SCENES: SceneDef[] = [
       { kind: 'dash', icon: 'item_horizon', price: B.DASH },
     ],
     next: B.OPEN.zelensky,
+    mini: 'drops',
   },
   {
     id: 'zelensky',
@@ -115,6 +124,7 @@ export const SCENES: SceneDef[] = [
       guest('patron_idle'),
     ],
     next: B.OPEN.marathon,
+    mini: 'cards',
   },
   {
     id: 'marathon',
@@ -133,6 +143,7 @@ export const SCENES: SceneDef[] = [
       guest('chair_arestovych'),
     ],
     next: B.OPEN.tck,
+    mini: 'beep',
   },
   {
     id: 'tck',
@@ -152,10 +163,13 @@ export const SCENES: SceneDef[] = [
       guest('host_idle'),
     ],
     next: B.OPEN.partners,
+    mini: 'board',
   },
   {
     id: 'partners',
-    hero: 'diplomat',
+    hero: 'johnson',
+    // Между ними встанет Мерц, когда будет его картинка: пока за него дипломат.
+    cast: [{ hero: 'johnson', voice: 'johnson' }, { hero: 'diplomat', voice: 'partners' }, { hero: 'trump', voice: 'trump' }],
     guest: 'zelensky',
     flies: 'fly_envelope',
     background: 'bg_5',
@@ -169,6 +183,7 @@ export const SCENES: SceneDef[] = [
       guest('zelensky_idle'),
     ],
     next: B.OPEN.mindich,
+    mini: 'poker',
   },
   {
     // Вместо трибуны сейф под шлагбаумом, вместо речей калькулятор, вместо «Ривка» папки.
@@ -189,6 +204,7 @@ export const SCENES: SceneDef[] = [
       guest('bus_front'),
     ],
     next: B.OPEN.border,
+    mini: 'coffee',
   },
   {
     // Карта: за трибуной по очереди все, кого открыли, вместо «Ривка» области.

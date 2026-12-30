@@ -1,11 +1,13 @@
 // Список прокачки и цель «Відкрити …».
 import * as B from '../data/balance.ts';
 import { isFolder, portrait, SCENES, type RowDef, type RowKind } from '../data/scenes.ts';
+import { MINI_TEXTS } from '../data/minis.ts';
 import { PODIUM, REGION_TEXTS, SCENE_TEXTS, STEP_TEXTS, T } from '../data/texts.ts';
 import {
   autoIncome, bulk, canBuy, canReachGoal, critChance, force, goalCost, isLast, isMap, legacyLevels, MAKERS, maxLevel, pointsBoost,
   price, sourceOf, unit, type Points,
 } from '../game/economy.ts';
+import { miniAhead } from '../game/mini.ts';
 import { level, sceneAt, type GameState } from '../game/state.ts';
 import { art } from './art.ts';
 import { h, replay, setText } from './dom.ts';
@@ -327,13 +329,17 @@ export class Shop {
     }
     if (map) this.goalMap.update(state.regions, state.step);
     [...this.goalSteps.children].forEach((el, i) => el.classList.toggle('is-done', i < state.step));
-    const step = map && cost ? STEP_TEXTS[B.STEPS[state.step]!.id] : null;
+    // Перед следующим героем и на первом шаге области ждёт миниигра: кнопка зовёт в неё.
+    const mini = miniAhead(state);
+    const game = mini ? MINI_TEXTS[mini] : null;
+    const { id: step } = B.STEPS[state.step]!;
+    const { name, ready: go } = step === 'mini' ? { name: game?.step?.name, ready: '' } : STEP_TEXTS[step];
     if (!cost) {
       setText(this.goalName, T.mapDone);
       setText(this.goalText, T.mapDoneSum);
     } else {
-      setText(this.goalName, step ? step.name(REGION_TEXTS[B.REGIONS[state.regions]!.id]) : `${T.open} ${SCENE_TEXTS[index + 1]!.whom}`);
-      setText(this.goalText, ready ? (step ?? enter).ready
+      setText(this.goalName, map ? name!(REGION_TEXTS[B.REGIONS[state.regions]!.id]) : `${T.open} ${SCENE_TEXTS[index + 1]!.whom}`);
+      setText(this.goalText, ready ? game?.ready ?? (map ? go : enter.ready)
         : enough ? T.lacks(lacks.join(` ${T.and} `))
           : outOf(state.balance / unit(index), cost.price, index));
     }

@@ -7,6 +7,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { MAP_REGIONS } from '../src/data/map.ts';
 import { FAN } from '../src/data/words.ts';
 
 const show = process.argv[2] && resolve(process.argv[2]);
@@ -76,6 +77,10 @@ const board = (n: number): Made => {
 /** «Арестовалол»: краплі, потом крапельница в телевизор. Флакон на стойке крупнее нарисованного, иначе не прочитать, поэтому трубка своя. */
 const drops = (): Made => [[0, 0, 297, 408], pic('drops_1', 0, 0, 319, { clip: 'jar' }) + pic('drops_1', -22, 0, 319, { clip: 'glass' })
   + clip('jar', '<rect width="222" height="408"/>') + clip('glass', '<rect x="211" y="250" width="90" height="158"/>') + part('arestovych_head', PUNDIT, 62, 196, 82)];
+/** Он же без стакана: в миниигре его держит сам Арестович. */
+const jar = (): Made => [[0, 0, 222, 408], pic('drops_1', 0, 0, 319, { clip: 'jar' }) + clip('jar', '<rect width="222" height="408"/>') + part('arestovych_head', PUNDIT, 62, 196, 82)];
+/** Скелет и табуретка у нарисованного ведмедика сидят рядом, а на ВЛК заходят по одному. */
+const alone = (name: string): Made => { const { w, h } = load(name); return [[0, 0, w, h], pic(name, 0, 0, w), Math.min(1, 520 / Math.max(w, h))]; };
 const drip = (): Made => {
   const tube = 'M62 296 C62 350 118 322 146 350 C168 372 168 396 200 396', k = 1.5;
   return [[-32, 0, 306, 432], part('drops_2', [32, 0, 152, 30], 32, 0, 152) + slice('drops_2', [94, 226, 22, 44], 94, 20, 22, 380) + part('drops_2', [34, 392, 146, 40], 34, 392, 146) + part('drops_2', [194, 296, 79, 136], 194, 296, 79)
@@ -230,18 +235,44 @@ const frames = (step: number): Made => {
   return [[0, 0, 432, 400], svg, 1.2];
 };
 
+/** Кіт у мішку: той самий кіт, що визирає у Патрона, й мішок партнерів. Мішок без верху затуляє його спереду, а коли кіт вистрибнув, стоїть під ним. */
+const catBag = (open: boolean): Made => {
+  const bag = (y: number) => part('bag_2', [0, 136, 330, 268], 5, y, 330), cat = (x: number, y: number) => pic('cat_peek', x, y, 300);
+  return open ? [[0, 0, 340, 474], bag(206) + cat(20, 0)] : [[0, 4, 340, 424], cat(20, 4) + bag(160)];
+};
+
+/** Фургон до Монако: в открытом окне водій, на крыше сейф. Окно — в точках картинки шириной 1000. */
+const van = (): Made => {
+  const [w, high] = [1000, 698];
+  return [[0, 0, w, high], pic('van', 0, 0, w) + clip('cab', '<path d="M546 276 Q546 264 558 263 L622 260 C672 259 716 302 740 358 L746 392 Q746 406 730 406 L562 399 Q548 398 547 384 Z"/>')
+    + pic('van_driver', 560, 236, 150, { clip: 'cab' })];
+};
+
+/** Значок «Склади мапу»: шесть областей на листе, Донеччина ещё в руке. */
+const puzzle = (): Made => {
+  const [cx, cy] = MAP_REGIONS.donetsk.at;
+  const piece = (d: string, fill = '#ffd45e') => `<path d="${d}" transform="translate(0 9)" fill="#a8741f"/><path d="${d}" fill="${fill}"/>`;
+  const rest = Object.entries(MAP_REGIONS).filter(([id]) => id !== 'donetsk').map(([, { path }]) => piece(path)).join('');
+  return [[520, 130, 520, 560], `${pic('map_paper', 540, 150, 470, { turn: -4 })}<g stroke="${INK}" stroke-width="8.5" stroke-linejoin="round">${rest}
+    <path d="${MAP_REGIONS.donetsk.path}" fill="#e9f1f0" stroke-dasharray="20 14" stroke-width="7"/>
+    <g transform="translate(74 58) rotate(17 ${cx} ${cy}) translate(${cx} ${cy}) scale(1.22) translate(${-cx} ${-cy})">${piece(MAP_REGIONS.donetsk.path, '#ff9a4d')}</g></g>`, 0.62];
+};
+
 const MADE: Record<string, Made> = {
+  van: van(),
   hq_3: hq(3), hq_4: hq(4),
   vote_1: vote(1), vote_2: vote(2), vote_3: vote(3), wallpaper_1: wallpaper(1), wallpaper_2: wallpaper(2), wallpaper_3: wallpaper(3),
   donat_2: donat(2), donat_3: donat(3), flow_1: flow(1), flow_2: flow(2), flow_3: flow(3), frames_1: frames(1), frames_2: frames(2), frames_3: frames(3),
   board_1: board(1), board_2: board(2), board_3: board(3), board_4: board(4),
-  drops_1: drops(), drops_2: drip(), exit_open: exit(),
+  drops_1: drops(), drops_jar: jar(), drops_2: drip(),
+  fit_skeleton: alone('skeleton'), fit_stool: alone('stool'), exit_open: exit(),
   parade_1: parade(1), parade_2: parade(2), parade_3: parade(3),
   cards_1: cards(1), cards_2: cards(2), cards_3: cards(3),
   seats_0: seats(0), seats_1: seats(1), seats_2: seats(2), seats_3: seats(3),
   noodles_1: noodles(1), noodles_2: noodles(2), noodles_3: noodles(3),
   fit_1: fit(1), fit_2: fit(2), fit_3: fit(3),
   reserve_3: reserve(), cake_2: cake(), signboard_2: sale(),
+  cat_bag: catBag(false), cat_out: catBag(true), map_puzzle: puzzle(),
 };
 
 const run = (cmd: string, args: string[], input?: string) => new Promise<void>((done, fail) => {

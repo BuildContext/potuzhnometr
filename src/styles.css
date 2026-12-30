@@ -1,6 +1,7 @@
 @import '@fontsource/dela-gothic-one/cyrillic-400.css';
 @import '@fontsource/dela-gothic-one/latin-400.css';
 @import '@fontsource-variable/rubik/wght.css';
+@import './minis.css';
 
 :root {
   --ink: #2b1c12;
@@ -91,6 +92,8 @@ img { display: block; -webkit-user-drag: none; }
 [data-hero='diplomat'].hero { --cut: 640; --neck: 50.2% 57.2%; --shoulder: 27.2% 71.4%; --lips: 50% 47.4%; }
 [data-hero='officer'].hero { --cut: 640; --neck: 51.9% 55.5%; --shoulder: 42.8% 58.6%; --lips: 49.1% 46%; --swing: .75; }
 [data-hero='mindich'].hero { --cut: 640; --neck: 52.5% 56.1%; --shoulder: 41.3% 59.1%; --lips: 47.5% 45.2%; --swing: .75; }
+[data-hero='johnson'].hero { --cut: 720; --neck: 50% 57.7%; --shoulder: 43% 60%; --lips: 50.2% 48.6%; }
+[data-hero='trump'].hero { --cut: 720; --neck: 50% 58%; --shoulder: 42.5% 60%; --lips: 50.1% 48.2%; }
 /* Двое: у каждого свой холст, --aside ставит его на место в общей картинке. --swing со знаком минус — рука с другой стороны. */
 [data-look='officer_duo'].hero { --cut: 784; --aside: -.307; --neck: 46.7% 45.4%; --shoulder: 70.4% 80.5%; --lips: 50% 37%; --swing: -.6; }
 [data-look='officer_duo2'].hero { --cut: 784; --aside: .307; --neck: 52.4% 45.4%; --shoulder: 29.6% 80.5%; --lips: 50.6% 37%; --swing: .6; }
@@ -883,6 +886,33 @@ img { display: block; -webkit-user-drag: none; }
 @keyframes swap { from { transform: rotateY(88deg) scale(.96); } }
 .bonus__queue.is-bump { animation: bump-queue .2s ease-out; }
 @keyframes bump-queue { 40% { transform: scale(1.14); } }
+/* «Кіт у мішку»: тёмная карточка среди светлых, мешок на лучах. */
+.card--cat { background: #33211a; color: #fff4da; }
+.card--cat .card__icon { padding: 4px; overflow: hidden; background: repeating-conic-gradient(from 8deg, #ffc34d 0 15deg, #f0a32a 0 30deg); }
+.card--cat .card__icon img { object-fit: contain; object-position: 50% 100%; }
+.card--cat .card__tag { background: var(--olive); color: #fff8ea; }
+.card--cat kbd { border-color: rgb(255 244 218 / .4); color: #fff4da; }
+.is-opening .card { opacity: .4; }
+.is-opening .card.card--cat { opacity: 1; }
+.is-opening .card--cat img { transform-origin: 50% 100%; animation: bag .7s linear; }
+@keyframes bag { 14% { transform: rotate(-7deg); } 28% { transform: rotate(8deg) translateY(-3%); } 42% { transform: rotate(-10deg); } 56% { transform: rotate(11deg) translateY(-6%); } 70% { transform: rotate(-12deg); } 86% { transform: rotate(13deg) translateY(-9%) scale(1.06); } }
+/* Что он сделал: вместо карточек. */
+:is(.is-good, .is-bad) .bonus__cards { grid: auto / minmax(0, 500px); }
+.is-bad .bonus__box { background: #c9674a; }
+.loot { display: grid; justify-items: center; gap: 12px; }
+.loot > img { height: min(176px, 23vh); filter: drop-shadow(0 6px 0 rgb(43 28 18 / .25)); animation: out .34s cubic-bezier(.3, 1.6, .5, 1); transform-origin: 50% 100%; }
+@keyframes out { from { transform: translateY(20%) scale(.5); opacity: 0; } }
+/* Мешок выше кота с миской: ему и места больше, иначе кот выходит мелким. */
+.is-bad .loot > img { height: min(212px, 27vh); animation: dropped .4s ease-out; }
+@keyframes dropped { from { transform: rotate(-14deg) translateY(-12%); opacity: 0; } 55% { transform: rotate(5deg); opacity: 1; } }
+.loot__text { margin: 0; line-height: 1.25; }
+.loot__text > * { display: block; }
+.loot b { color: #ffd66b; font: 56px/1.1 var(--display); -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; animation: slam .3s .1s cubic-bezier(.3, 1.4, .5, 1) backwards; }
+.is-bad .loot b { color: #ff8a5c; }
+.loot strong { margin-top: 11px; font-size: 21px; }
+.loot span { font-size: 18px; font-weight: 600; }
+.loot .curtain__go { margin: 4px 0 6px; padding: .5em 1.9em .55em; font-size: 21px; background: #fff8ea; transition: opacity .15s; }
+.is-locked .loot .curtain__go { opacity: .5; }
 
 /* ---------- бумажка: плёнка, папка, викторина, рычаг, источники ---------- */
 
@@ -940,50 +970,6 @@ img { display: block; -webkit-user-drag: none; }
 .medal:not(.is-ours) .medal__pic { filter: grayscale(1); opacity: .45; }
 .medal:not(.is-ours) :is(b, small) { opacity: .72; }
 
-/* ---------- поле: Патрон ищет мины ---------- */
-
-.field { position: fixed; inset: 0; z-index: 44; display: grid; place-items: center; padding: 12px; overflow: hidden; outline: none; }
-.field__bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
-/* --cell — ширина клетки: поле, шапка и Патрон внизу помещаются в экран целиком. */
-.field__box { --cell: min(clamp(150px, 9.6vw, 200px), 17.5vw, calc((100dvh - 290px) / var(--rows) * 1.42)); position: relative; display: grid; gap: 12px; width: min(100%, max(calc(var(--cell) * var(--cols)), 620px)); }
-.field__head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px 14px; border: var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 4px 0 var(--ink); }
-.field__head small { font-size: 14px; font-weight: 700; color: #7a5f42; }
-.field__head h2 { margin: 0; font: clamp(18px, 3vmin, 25px)/1.1 var(--display); }
-.field__count { display: grid; gap: 3px; margin: 0; text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* Награда за все мины стоит на нижней кромке шапки. */
-.field__prize {
-  position: absolute; left: 50%; bottom: -15px; margin: 0; padding: .18em .8em .24em; translate: -50%; border: var(--line); border-radius: 10px; background: var(--paper-dim);
-  font-size: 14.5px; font-weight: 700; line-height: 1.25; white-space: nowrap; z-index: 2;
-}
-.field__prize.is-won { background: #ffd45e; font-weight: 800; animation: won .5s ease-in-out infinite alternate; }
-.field__prize.is-lost { display: none; }
-@keyframes won { from { scale: 1; } to { scale: 1.08; } }
-.field__grid { display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); justify-content: center; }
-.field__cell { position: relative; display: grid; align-content: end; height: calc(var(--cell) / 1.42); }
-.field__cell img { width: 96%; margin: 0 2%; transform-origin: 50% 90%; transition: transform .1s; }
-.field__cell:not(.is-open):hover img { transform: scale(1.07); }
-.field__cell:not(.is-open):active img { transform: scale(.95); }
-.field__cell.is-open { cursor: default; }
-.field__cell.is-dug img { animation: prop-in .4s cubic-bezier(.3, 1.6, .5, 1); }
-.field__cell.is-mine { z-index: 1; }
-.field__heat { position: absolute; left: 50%; bottom: 0; padding: 0 .5em .08em; border: 2px solid var(--ink); border-radius: 7px; background: #8fc1cc; font-size: clamp(11px, calc(var(--cell) * .115), 16px); line-height: 1.25; translate: -50%; }
-.field__heat:empty { display: none; }
-.field__cell[data-heat='warm'] .field__heat { background: #ffc34d; }
-.field__cell[data-heat='hot'] .field__heat { background: var(--brick); color: #fff8ea; }
-.field__low { display: grid; grid-template: "dog words go" 1fr "dog real go" auto / auto 1fr auto; gap: 4px 14px; align-items: center; min-height: 118px; }
-/* Кукла та же, что на сцене: по пояс, рамка обрезает ноги. */
-.field__dog { grid-area: dog; position: relative; width: 150px; height: 128px; margin-bottom: -12px; overflow: hidden; }
-.field__dog > * { --h: 190px; --shift: 0px; --desk: 0px; }
-.field__words { grid-area: words; position: relative; margin: 0; padding: .55em .85em .6em; justify-self: start; border: var(--line); border-radius: 15px; background: #fff8ea; font-size: clamp(15px, 2.3vmin, 19px); font-weight: 600; line-height: 1.2; text-wrap: balance; }
-.field__words.is-pop { animation: pop .22s cubic-bezier(.3, 1.7, .5, 1); transform-origin: 0 50%; }
-.field__words::before, .field__words::after { content: ''; position: absolute; top: 50%; border: solid transparent; translate: 0 -50%; }
-.field__words::before { left: -16px; border-width: 9px 16px 9px 0; border-right-color: var(--ink); }
-.field__words::after { left: -9px; border-width: 6px 11px 6px 0; border-right-color: #fff8ea; }
-.field__real { grid-area: real; margin: 0; font-size: 13px; font-weight: 700; color: #fff8ea; text-shadow: 0 0 3px var(--ink), 0 0 3px var(--ink), 0 1px 2px var(--ink); }
-.field .curtain__go { grid-area: go; margin: 0; font-size: 19px; }
-.field__skip { grid-area: go; padding: .6em .9em; border: var(--line); border-radius: 12px; background: var(--paper-dim); font-size: 14.5px; font-weight: 700; text-align: center; box-shadow: 0 3px 0 var(--ink); }
-.field__skip:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
-
 /* ---------- завеса ---------- */
 
 .curtain { position: fixed; inset: 0; z-index: 50; overflow: hidden; display: grid; place-items: center; }
@@ -1005,7 +991,7 @@ img { display: block; -webkit-user-drag: none; }
 @keyframes loom { from { opacity: 0; transform: translate(-51%, -22%) scale(.8); } }
 .curtain__top { margin: 0; font-size: clamp(17px, 2.4vh, 22px); font-weight: 600; }
 .curtain__note { margin: -8px auto 14px; max-width: 480px; font-size: clamp(14px, 2vh, 17px); font-weight: 600; text-wrap: balance; }
-.curtain h2 { margin: 4px 0 18px; font: clamp(32px, 9vw, 70px)/1 var(--display); text-transform: uppercase; -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; color: #ffc34d; }
+.curtain h2 { margin: 4px 0 18px; font: clamp(24px, 8.1vw, 70px)/1 var(--display); text-transform: uppercase; -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; color: #ffc34d; }
 .is-reading h2 { animation: slam .42s .1s cubic-bezier(.2, 1.3, .4, 1) backwards; }
 @keyframes slam { from { transform: scale(2.3); opacity: 0; } }
 .curtain ul { display: grid; gap: 11px; max-width: 520px; margin: 0 auto; padding: 0; list-style: none; }
@@ -1286,17 +1272,6 @@ img { display: block; -webkit-user-drag: none; }
   .milestone__row { margin-top: 9px; }
   .milestone__minor { font-size: 14px; }
   .final__which { margin-top: 8px !important; font-size: 12px; }
-  .field { padding: 8px; }
-  /* Соняшники уходят за заголовок, горбики стоят на траве. */
-  .field__bg { inset: auto 0 0; height: 126%; }
-  .field__box { --cell: min(19vw, calc((100dvh - 350px) / var(--rows) * 1.42)); gap: 9px; }
-  .field__head { padding: 6px 11px 17px; }
-  .field__prize { bottom: -11px; font-size: 13px; }
-  .field__low { grid-template: "dog words" 1fr "real real" auto "go go" auto / auto 1fr; gap: 7px 10px; }
-  .field__dog { width: 112px; height: 104px; margin-bottom: -7px; }
-  .field__dog > * { --h: 154px; }
-  .field :is(.curtain__go, .field__skip) { justify-self: center; }
-  .field__real { text-align: center; }
 }
 
 /* Карточки бонуса на телефоне лежат строками: так крупнее и текст, и место для пальца.
@@ -1320,6 +1295,13 @@ img { display: block; -webkit-user-drag: none; }
   .card__text > span { margin-top: 3px; font-size: 15px; }
   .card__tag { top: -14px; left: auto; right: 11px; font-size: 12px; transform: none; }
   .card kbd { display: none; }
+  .loot { gap: 9px; }
+  .loot > img { height: min(150px, 22vh); }
+  .is-bad .loot > img { height: min(184px, 25vh); }
+  .loot b { font-size: min(46px, 11.5vw); -webkit-text-stroke-width: 8px; }
+  .loot strong { margin-top: 8px; font-size: 18px; }
+  .loot span { font-size: 15.5px; }
+  .loot .curtain__go { margin: 2px 0 4px; font-size: 19px; }
 }
 @media (max-aspect-ratio: 9/10) and (max-width: 599px) and (max-height: 580px) {
   .bonus__head { padding: 9px 10px 7px; }
@@ -1584,6 +1566,14 @@ img { display: block; -webkit-user-drag: none; }
   .card__text > span { margin-top: 3px; font-size: 13.5px; }
   .card__tag { top: -13px; font-size: 12px; }
   .card kbd { display: none; }
+  /* В высоту места нет: кот слева, что он сделал — справа. */
+  .loot { grid: 'pic text' auto 'pic go' auto / auto auto; justify-content: center; align-items: center; gap: 7px 22px; }
+  .loot > img, .is-bad .loot > img { grid-area: pic; height: min(150px, 40vh); }
+  .loot__text { grid-area: text; }
+  .loot b { font-size: 36px; -webkit-text-stroke-width: 7px; }
+  .loot strong { margin-top: 6px; font-size: 16px; }
+  .loot span { font-size: 14.5px; }
+  .loot .curtain__go { grid-area: go; margin: 0; font-size: 17px; }
   .curtain h2 { font-size: 34px; margin-bottom: 9px; -webkit-text-stroke-width: 7px; }
   .curtain__card { width: min(720px, 94vw); padding: 6px; }
   .curtain ul { display: flex; justify-content: center; gap: 8px; max-width: none; }
@@ -1617,21 +1607,7 @@ img { display: block; -webkit-user-drag: none; }
   .milestone__minor { padding: .35em .9em .4em; font-size: 13.5px; }
   .final__which { margin-top: 6px !important; font-size: 11.5px; }
   .final__which b { font-size: 13px; }
-  .field { padding: 6px 10px; }
   /* Поле слева, Патрон и слова справа. */
-  .field__box { --cell: min(12.5vw, calc((100dvh - 14px) / var(--rows) * 1.42)); grid-template: "grid head" auto "grid low" 1fr / auto minmax(0, 270px); gap: 8px 16px; align-items: center; width: auto; }
-  .field__grid { grid-area: grid; }
-  .field__head { grid-area: head; padding: 4px 10px 16px; }
-  .field__prize { bottom: -11px; padding-inline: .6em; border-width: 2px; font-size: 11.5px; }
-  .field__head h2 { font-size: 15px; }
-  .field__count { font-size: 12.5px; }
-  .field__low { grid-area: low; grid-template: "dog words" 1fr "real real" auto "go go" auto / auto 1fr; gap: 5px 8px; }
-  .field__dog { width: 96px; height: 92px; margin-bottom: -5px; }
-  .field__dog > * { --h: 134px; }
-  .field__words { font-size: 14px; }
-  .field__real { font-size: 11.5px; }
-  .field .curtain__go { justify-self: center; font-size: 16px; }
-  .field__skip { justify-self: center; padding: .4em .8em; font-size: 13px; }
   .milestone--final .milestone__emblem { top: 6px; width: 58px; }
   .final__table { display: none; }
   /* Сбоку места на одного: стоят лесенкой. */

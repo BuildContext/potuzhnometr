@@ -173,6 +173,36 @@ export const SOUNDS = {
   cardboard(c: BaseAudioContext, d: AudioNode) {
     for (let i = 0; i < 9; i++) hiss(c, d, i * 0.09 + Math.random() * 0.04, 0.09, 0.2, 900 + Math.random() * 900, 0.8);
   },
+  /** «Мяв». good — довольное, тон взлетает, иначе короткое и ворчливое. */
+  meow(c: BaseAudioContext, d: AudioNode, good = 1) {
+    const [at, len, from, top, to] = good ? [0.12, 0.62, 470, 760, 500] : [0.05, 0.42, 430, 520, 300];
+    const t = c.currentTime + at;
+    const osc = c.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(top, t + len * 0.3);
+    osc.frequency.exponentialRampToValueAtTime(to, t + len);
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.5, t + len * 0.18);
+    env.gain.setValueAtTime(0.5, t + len * 0.5);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    // Рот открывается и закрывается: «м-я-в».
+    for (const [shut, open, end, q, g] of [[330, 1050, 480, 4, 1], [2300, 1750, 900, 6, 0.6]] as const) {
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.Q.value = q;
+      band.frequency.setValueAtTime(shut, t);
+      band.frequency.exponentialRampToValueAtTime(open, t + len * 0.35);
+      band.frequency.exponentialRampToValueAtTime(end, t + len);
+      const level = c.createGain();
+      level.gain.value = g;
+      osc.connect(band).connect(level).connect(env);
+    }
+    env.connect(d);
+    osc.start(t);
+    osc.stop(t + len + 0.02);
+  },
   curtain(c: BaseAudioContext, d: AudioNode) {
     hiss(c, d, 0, 0.7, 0.2, 700, 0.7);
     for (let i = 0; i < 16; i++) hiss(c, d, 0.5 + i * 0.05, 0.05, 0.08 + i * 0.012, 420, 1.2);
@@ -186,6 +216,70 @@ export const SOUNDS = {
     [784, 659, 523].forEach((freq, i) => {
       for (const [k, gain, len] of [[1, 0.3, 0.95], [2.01, 0.1, 0.5], [3.02, 0.05, 0.28]] as const) tone(c, d, { freq: freq * k, at: i * 0.34, len, gain });
     });
+  },
+  /* миниигры */
+
+  /** «Піп» в эфире: тот самый тон, 1000 Гц. */
+  beep(c: BaseAudioContext, d: AudioNode) {
+    tone(c, d, { freq: 1000, len: 0.34, gain: 0.34 });
+    tone(c, d, { freq: 1000, len: 0.3, gain: 0.2 });
+  },
+  /** Капля упала в чашку. */
+  drop(c: BaseAudioContext, d: AudioNode) {
+    tone(c, d, { freq: 620, to: 1500, at: 0.26, len: 0.09, gain: 0.32 });
+    tone(c, d, { freq: 980, to: 2100, at: 0.33, len: 0.06, gain: 0.14 });
+  },
+  card(c: BaseAudioContext, d: AudioNode) {
+    hiss(c, d, 0, 0.09, 0.26, 3400, 0.8);
+    tone(c, d, { freq: 260, to: 170, at: 0.02, len: 0.05, gain: 0.14, type: 'triangle' });
+  },
+  /** Шлагбаум упал на крышу. */
+  clank(c: BaseAudioContext, d: AudioNode) {
+    [[412, 0.34, 0.5], [871, 0.16, 0.34], [1320, 0.1, 0.24]].forEach(([freq, gain, len]) => tone(c, d, { freq: freq!, len: len!, gain: gain!, type: 'triangle' }));
+    tone(c, d, { freq: 120, to: 48, len: 0.2, gain: 0.7 });
+    hiss(c, d, 0, 0.09, 0.45, 2300, 1.4);
+  },
+  /** Один такт мотора. speed — от 0 до 1. */
+  motor(c: BaseAudioContext, d: AudioNode, speed = 0) {
+    tone(c, d, { freq: 62 + 46 * speed, to: 44 + 30 * speed, len: 0.085, gain: 0.26, type: 'triangle' });
+    hiss(c, d, 0, 0.04, 0.05, 420);
+  },
+  /** Один такт дрона. up — набирает высоту: жужжит тоньше. */
+  buzz(c: BaseAudioContext, d: AudioNode, up = 0) {
+    const f = 176 * semitone(up * 5 + Math.random() * 0.4);
+    tone(c, d, { freq: f, len: 0.13, gain: 0.045, type: 'sawtooth' });
+    tone(c, d, { freq: f * 2.02, len: 0.12, gain: 0.03, type: 'triangle' });
+  },
+  /** Колода легла на камень. */
+  log(c: BaseAudioContext, d: AudioNode) {
+    tone(c, d, { freq: 210, to: 84, len: 0.14, gain: 0.7, type: 'triangle' });
+    tone(c, d, { freq: 330, to: 190, at: 0.07, len: 0.09, gain: 0.26, type: 'triangle' });
+    hiss(c, d, 0, 0.05, 0.4, 700);
+  },
+  splash(c: BaseAudioContext, d: AudioNode) {
+    hiss(c, d, 0, 0.5, 0.4, 950, 0.5);
+    hiss(c, d, 0.08, 0.36, 0.2, 2600, 0.6);
+    for (let i = 0; i < 4; i++) tone(c, d, { freq: 420 + Math.random() * 500, to: 1100 + Math.random() * 500, at: 0.18 + i * 0.08, len: 0.06, gain: 0.08 });
+  },
+  /** Турбина: свист набирает высоту. */
+  jet(c: BaseAudioContext, d: AudioNode) {
+    tone(c, d, { freq: 130, to: 620, len: 0.9, gain: 0.16, type: 'sawtooth' });
+    hiss(c, d, 0, 1.1, 0.24, 1500, 0.6);
+  },
+  boom(c: BaseAudioContext, d: AudioNode) {
+    tone(c, d, { freq: 120, to: 30, len: 0.7, gain: 1 });
+    hiss(c, d, 0, 0.55, 0.6, 420, 0.5);
+    hiss(c, d, 0.1, 0.8, 0.16, 1700, 0.5);
+  },
+  /** Не вышло: два тона вниз. */
+  miss(c: BaseAudioContext, d: AudioNode) {
+    [[311, 294, 0, 0.2], [262, 208, 0.21, 0.42]].forEach(([freq, to, at, len]) => tone(c, d, { freq: freq!, to: to!, at: at!, len: len!, gain: 0.24, type: 'triangle' }));
+  },
+  /** Згоріло: загорелось, трещит и сползает вниз. */
+  burn(c: BaseAudioContext, d: AudioNode) {
+    hiss(c, d, 0, 0.9, 0.3, 700, 0.5);
+    for (let i = 0; i < 16; i++) hiss(c, d, 0.1 + i * 0.06 + Math.random() * 0.04, 0.03, 0.12 + Math.random() * 0.22, 1800 + Math.random() * 2600, 3);
+    [349, 330, 311, 262].forEach((freq, i) => tone(c, d, { freq, to: freq * 0.97, at: i * 0.24, len: i === 3 ? 0.7 : 0.22, gain: 0.2, type: 'triangle' }));
   },
   fanfare(c: BaseAudioContext, d: AudioNode) {
     const notes: [number, number, number][] = [[0, 0, 0.16], [0, 0.17, 0.1], [0, 0.28, 0.1], [5, 0.4, 0.26], [9, 0.62, 0.2], [12, 0.82, 0.8]];
@@ -232,6 +326,8 @@ const TIMBRES: Record<string, Timbre> = {
   host: { pitch: 224, swing: 5, speed: 6.4, rasp: 0, tract: 1.18 },
   officer: { pitch: 84, swing: 1.5, speed: 6, rasp: 0.75 },
   diplomat: { pitch: 112, swing: 3, speed: 4.6, rasp: 0.05 },
+  johnson: { pitch: 118, swing: 4.5, speed: 6.2, rasp: 0.2 },
+  trump: { pitch: 101, swing: 3.5, speed: 5, rasp: 0.35 },
   // Калькулятор, а после отъезда хозяина длинные гудки.
   mindich: { pitch: 1250, swing: 9, speed: 7.5, rasp: 0, beeps: 5 },
   mindich_gone: { pitch: 425, swing: 0, speed: 1.6, rasp: 0, beeps: 2 },

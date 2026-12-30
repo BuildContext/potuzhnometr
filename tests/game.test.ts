@@ -7,7 +7,7 @@ import { CASES, HIMPROM_CARD, LEVER_CARDS, PETTY_CARDS, TAPES, type Card } from 
 import { MAP_REGIONS } from '../src/data/map.ts';
 import { QUESTIONS } from '../src/data/quotes.ts';
 import { isFolder, SCENES } from '../src/data/scenes.ts';
-import { bonusName, EVENT_TEXTS, isPromise, NEWS, REGION_TEXTS, SCENE_TEXTS, T, UNITS } from '../src/data/texts.ts';
+import { bonusName, CAT_TEXTS, EVENT_TEXTS, isPromise, NEWS, REGION_TEXTS, SCENE_TEXTS, T, UNITS } from '../src/data/texts.ts';
 import {
   age, buy, buyMany, canRepair, click, makeOffer, offline, openingSummary, openNext, repair, reveal, takeBonus, takeStep, tick,
 } from '../src/game/actions.ts';
@@ -26,7 +26,7 @@ import {
 import { deserialize, serialize } from '../src/game/save.ts';
 import { newGame, type BonusId, type GameState } from '../src/game/state.ts';
 import { outOf, power, short, withUnit } from '../src/ui/format.ts';
-import { A, ALL, close, count, D, eventsOnly, IDS, K, M, N, P, pay, row, third, upTo, W, Z } from './help.ts';
+import { A, ALL, close, count, D, eventsOnly, IDS, K, M, N, P, pay, row, seeded, third, upTo, W, Z } from './help.ts';
 
 test('порядок сцен: разогрев с Патроном, в конце карта', () => {
   assert.deepEqual(SCENES.map((s) => s.id), [...IDS]);
@@ -71,7 +71,7 @@ test('покупка не двигает стрелку назад, после �
   while (!pendingBonuses(s, 0)) click(s, () => 1);
   assert.equal(needle(s, 0), 1);
   makeOffer(s, 0, Math.random);
-  takeBonus(s, 0, 'more');
+  takeBonus(s, 0, 'more', Math.random);
   assert.ok(needle(s, 0) < 0.05);
 });
 
@@ -168,7 +168,7 @@ test('бонусы: сначала по 2, потом по 3, без повто�
       assert.ok(!options.includes('nezlamnist'), 'пунктов ещё нет, ускорять нечего');
       assert.ok(!options.includes('hidnist') && !options.includes('record'), 'до телемарафона про гідність молчат');
       if (!s.scenes[i]!.levels.auto) assert.ok(!options.includes('quote'));
-      takeBonus(s, i, options[0]!);
+      takeBonus(s, i, options[0]!, Math.random);
     }
   }
 });
@@ -178,7 +178,7 @@ test('несколько заполненных шкал ждут в очере�
   s.scenes[0]!.earned = 1200;
   assert.equal(pendingBonuses(s, 0), 3);
   makeOffer(s, 0, Math.random);
-  takeBonus(s, 0, 'more');
+  takeBonus(s, 0, 'more', Math.random);
   assert.equal(pendingBonuses(s, 0), 2);
 });
 
@@ -213,7 +213,7 @@ test('чем дальше герой, тем бонусы немного бол�
     assert.ok(makeOffer(s, i, () => 0));
     s.scenes[i]!.offer!.options = [id];
     const was = { rate: autoRate(s, i), force: force(s, i), balance: s.balance };
-    assert.ok(takeBonus(s, i, id));
+    assert.ok(takeBonus(s, i, id, Math.random));
     return { s, scene: s.scenes[i]!, was };
   };
   for (const size of [B.BONUS_QUOTE, B.BONUS_RUSH_SECONDS, B.BONUS_SALE_BUYS, B.BONUS_TRANCHE_SHARE, B.BONUS_RECORD]) {
@@ -241,7 +241,7 @@ test('бонус очков навсегда: эти очки прибывают
   const take = (id: BonusId) => {
     assert.ok(makeOffer(s, K, Math.random));
     s.scenes[K]!.offer!.options = [id];
-    assert.ok(takeBonus(s, K, id));
+    assert.ok(takeBonus(s, K, id, Math.random));
   };
   // Сдвиг шкалы и сам прибавляет клику. Каналы и бусы едят не долю, а сколько ели.
   const now = () => ({ points: nezlamnistRate(s), brings: hidnistRate(s) + 5 * B.BUS_EATS, rate: autoRate(s, K), force: force(s, K) / B.SHIFT_MULT ** s.scenes[K]!.shifts, other: autoIncome(s, M), nezlamnist: s.nezlamnist, hidnist: s.hidnist });
@@ -283,6 +283,131 @@ test('бонус очков предлагают, только когда ест
   assert.deepEqual(offered(last, D), [], 'карта пройдена, копить не на что');
 });
 
+/* ---------- кіт у мішку ---------- */
+
+/** Окно героя i, в котором точно есть кот. Всего вдоволь: терять есть что. */
+function withCat(i: number): GameState {
+  const s = upTo(i);
+  s.scenes[i]!.levels = { click: 60, auto: 60 };
+  s.scenes[i]!.earned = scaleTop(0, i) * unit(i) * 1.001;
+  s.nezlamnist = s.hidnist = 5000;
+  s.minute = 40 * unit(i);
+  s.balance = 1000 * unit(i);
+  s.scenes[i]!.offer = { options: ['more', 'cat', 'rush'], tranche: 0 };
+  return s;
+}
+const stock = (s: GameState, i: number) => ({ click: s.scenes[i]!.levels.click!, auto: s.scenes[i]!.levels.auto!, nezlamnist: s.nezlamnist, hidnist: s.hidnist, power: s.balance / unit(i) });
+
+test('кот: ходит с Зеленского третьей карточкой, вдвое реже любой другой, и рядом всегда две обычные', () => {
+  const random = seeded(7);
+  const offers = (i: number, taken: number, times: number) => {
+    const s = upTo(D);
+    s.offersTaken = taken;
+    s.hidnist = 500;
+    s.scenes[Z]!.levels.point = s.scenes[M]!.levels.volunteer = 5;
+    s.scenes[i]!.levels.auto = 5;
+    s.scenes[i]!.earned = scaleTop(9, i) * unit(i);
+    return Array.from({ length: times }, () => { makeOffer(s, i, random); const { options } = s.scenes[i]!.offer!; s.scenes[i]!.offer = null; return options; });
+  };
+  for (const i of [P, A]) assert.ok(!offers(i, 10, 400).flat().includes('cat'), IDS[i]);
+  assert.ok(!offers(K, 1, 400).flat().includes('cat'), 'в первых двух окнах его нет');
+  for (const i of ALL.slice(Z)) {
+    const all = offers(i, 10, 6000);
+    const often = new Map<BonusId, number>();
+    for (const id of all.flat()) often.set(id, (often.get(id) ?? 0) + 1);
+    const cats = often.get('cat')!;
+    const usual = (3 * all.length - cats) / (often.size - 1);
+    assert.ok(Math.abs(cats / usual - 0.5) < 0.05, `${IDS[i]}: кот ${cats}, обычная в среднем ${usual}`);
+    for (const options of all.filter((one) => one.includes('cat'))) {
+      assert.equal(new Set(options).size, 3);
+      assert.ok(options.some((id) => ['more', 'quote', 'record'].includes(id)) && options.some((id) => ['nezlamnist', 'hidnist', 'tranche', 'rush', 'sale'].includes(id)));
+    }
+  }
+});
+
+test('кот: приносит и скидывает то, что обещано, чаще приносит, и на карточке правда', () => {
+  const random = seeded(11);
+  for (const i of ALL.slice(Z)) {
+    const seen = new Map<string, number>();
+    let lucky = 0;
+    const times = 3000;
+    for (let run = 0; run < times; run++) {
+      const s = withCat(i);
+      const was = stock(s, i);
+      const { minute, scenes: { [i]: scene } } = s;
+      const { earned } = scene!;
+      const { loot } = takeBonus(s, i, 'cat', random)!;
+      const { good, kind, size } = loot!;
+      if (good) lucky++;
+      const now = stock(s, i);
+      for (const key of Object.keys(was) as (keyof typeof was)[]) close(now[key], was[key] + (key === kind ? (good ? size : -size) : 0));
+      const step = B.CAT.sizes.findIndex(({ levels, points, minutes }) => Math.abs(size - (kind === 'power' ? minutes * 40 : kind === 'click' || kind === 'auto' ? levels : points)) < 1e-6);
+      assert.ok(step >= 0, `${kind}: ${size}`);
+      seen.set(`${kind} ${good} ${step}`, (seen.get(`${kind} ${good} ${step}`) ?? 0) + 1);
+      assert.equal(s.minute, minute, 'подарок не растит следующий подарок');
+      close(s.scenes[i]!.earned, earned + (kind === 'power' && good ? size * unit(i) : 0));
+      assert.deepEqual([s.scenes[i]!.offer, s.scenes[i]!.shifts, s.offersTaken], [null, 1, 1], 'шкала сдвинулась, как от любой карточки');
+      if (kind === 'click' || kind === 'auto') assert.ok(s.scenes[i]!.seen.includes(kind), 'строка на виду');
+    }
+    assert.ok(Math.abs(lucky / times - B.CAT.good) < 0.03, `${IDS[i]}: удач ${lucky} из ${times}`);
+    // Про гідність до телемарафона молчат.
+    assert.equal(seen.size, (i < M ? 4 : 5) * 2 * 3, `${IDS[i]}: ${[...seen.keys()].sort().join(', ')}`);
+    const sum = (part: string) => [...seen].reduce((n, [key, times]) => n + (key.includes(part) ? times : 0), 0);
+    for (const kind of ['click', 'auto', 'power', 'ist']) assert.ok(Math.abs(sum(kind) / times - 0.25) < 0.03, `${IDS[i]}: ${kind} ${sum(kind)}`);
+  }
+});
+
+test('кот: ниже нуля ничего не уходит, на карточке — сколько ушло на самом деле', () => {
+  const random = seeded(3);
+  for (let run = 0; run < 1500; run++) {
+    const s = withCat(K);
+    s.scenes[K]!.levels = { click: 4, auto: 7 };
+    [s.nezlamnist, s.hidnist, s.balance] = [120, 33.5, 25 * unit(K)];
+    const was = stock(s, K);
+    const { good, kind, size } = takeBonus(s, K, 'cat', random)!.loot!;
+    if (good) continue;
+    assert.equal(stock(s, K)[kind], 0);
+    close(size, was[kind]);
+  }
+});
+
+test('кот: терять нечего — приносит, а чего нет, того не скидывает', () => {
+  const random = seeded(5);
+  for (let run = 0; run < 1500; run++) {
+    const poor = withCat(M);
+    poor.scenes[M]!.levels = {};
+    poor.balance = poor.nezlamnist = poor.hidnist = poor.minute = 0;
+    const gift = takeBonus(poor, M, 'cat', random)!.loot!;
+    assert.ok(gift.good && gift.size >= 1, `${gift.kind} ${gift.size}`);
+    assert.notEqual(gift.kind, 'power', 'за пустую минуту дарить нечего');
+    const some = withCat(M);
+    some.scenes[M]!.levels = { auto: 12 };
+    some.balance = some.nezlamnist = 0;
+    const { good, kind, size } = takeBonus(some, M, 'cat', random)!.loot!;
+    assert.ok(size >= 1);
+    if (!good) assert.ok(kind === 'auto' || kind === 'hidnist', kind);
+  }
+});
+
+test('кот: карта пройдена — очков не приносит и не уносит, они больше не нужны', () => {
+  const random = seeded(9);
+  for (let run = 0; run < 500; run++) {
+    const s = withCat(D);
+    s.regions = B.REGIONS.length;
+    const { kind } = takeBonus(s, D, 'cat', random)!.loot!;
+    assert.ok(['click', 'auto', 'power'].includes(kind), kind);
+  }
+});
+
+test('кот: у каждого героя, к которому он ходит, есть что сказать, и коротко', () => {
+  SCENE_TEXTS.forEach(({ hero, onCat, gone }, i) => {
+    assert.equal(!!onCat, i >= Z, hero);
+    for (const line of [onCat, gone?.onCat].flatMap((said) => (said ? [said.good, said.bad] : []))) assert.ok(line.length > 0 && line.length <= 32, `${hero}: ${line}`);
+  });
+  for (const { jokes } of [CAT_TEXTS.good, CAT_TEXTS.bad]) for (const lines of Object.values(jokes)) for (const line of lines) assert.ok(line.length <= 40, line);
+  assert.equal(bonusName(Z, 'cat'), 'Кіт у мішку');
+});
+
 /* ---------- износ и ремонт ---------- */
 
 /** Прибор героя i доведён до этой стадии. */
@@ -294,7 +419,7 @@ test('прибор стареет: каждые два сдвига хуже, с
   s.scenes[Z]!.earned = scaleTop(9, Z) * unit(Z);
   const stages = Array.from({ length: 9 }, () => {
     assert.ok(makeOffer(s, Z, Math.random));
-    assert.ok(takeBonus(s, Z, s.scenes[Z]!.offer!.options[0]!));
+    assert.ok(takeBonus(s, Z, s.scenes[Z]!.offer!.options[0]!, Math.random));
     return wearStage(s.scenes[Z]!);
   });
   assert.deepEqual(stages, [0, 1, 1, 2, 2, 3, 3, 3, 3]);
@@ -407,14 +532,18 @@ test('у каждой записи есть слова, и у каждых сл�
   // Куски на клики звучат под любую фразу, своих слов у них нет.
   const files = all.filter((f) => !f.includes('_talk_'));
   assert.deepEqual(all.filter((f) => f.includes('_talk_')), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `partners_talk_${n}.m4a`));
-  // Герой либо озвучен целиком, либо пока только бубнит.
-  const voiced = SCENES.filter(({ id }) => files.some((f) => f.startsWith(`${id}_`)));
-  assert.deepEqual(voiced.map(({ id }) => id), ['patron', 'arestovych', 'zelensky', 'marathon', 'tck', 'partners', 'border']);
-  const wanted = voiced.flatMap(({ id }) => {
-    const { onBonus, onMap = [] } = SCENE_TEXTS[SCENES.findIndex((x) => x.id === id)]!;
-    // У телемарафона и ТЦК своей заставки нет: на входе звучит любая из реплик. У партнёра нет записи о карте.
-    const intro = ['marathon', 'tck'].includes(id) ? [] : ['intro'];
-    return [...intro, ...onBonus.map((_, n) => n + 1), ...(id === 'partners' ? [] : onMap.map((_, n) => `map_${n + 1}`))].map((part) => `${id}_${part}`);
+  // Герой либо озвучен целиком, либо только бубнит. У партнёров на трибуну выходят трое, и записи у каждого свои.
+  const speakers = SCENES.flatMap(({ id, hero, cast = [{ hero, voice: id }] }, i) =>
+    cast.map(({ hero, voice }) => ({ voice, ...SCENE_TEXTS[i]!, ...SCENE_TEXTS[i]!.cast?.[hero] })));
+  assert.equal(speakers.length, SCENES.length + 2);
+  const voiced = speakers.filter(({ voice }) => files.some((f) => f.startsWith(`${voice}_`)));
+  assert.deepEqual(voiced.map(({ voice }) => voice), ['patron', 'arestovych', 'zelensky', 'marathon', 'tck', 'johnson', 'partners', 'trump', 'border']);
+  const wanted = voiced.flatMap(({ voice, onBonus, onMap = [] }) => {
+    // У телемарафона и ТЦК своей заставки нет: на входе звучит любая из реплик. У Джонсона записано только приветствие,
+    // на окне он бубнит. У дипломата нет записи о карте.
+    const intro = ['marathon', 'tck'].includes(voice) ? [] : ['intro'];
+    const lines = voice === 'johnson' ? [] : onBonus.map((_, n) => n + 1);
+    return [...intro, ...lines, ...(voice === 'partners' ? [] : onMap.map((_, n) => `map_${n + 1}`))].map((part) => `${voice}_${part}`);
   });
   // На карточках говорят навигатор и вокзал, в финале — навигатор.
   const cards = Object.entries(REGION_TEXTS).filter(([, { by }]) => by).map(([id]) => `border_${id}`);
@@ -449,6 +578,23 @@ test('переход: баланс 0, новый герой с нуля, ста�
   tick(s, 10);
   close(s.balance, farm * 10);
   close(click(s, () => 1).gain * unit(A), 1160);
+});
+
+test('новый герой только вышел: деньги прошлых идут в баланс, а его стрелку двигает он сам', () => {
+  const s = upTo(K);
+  s.scenes[M]!.levels = { click: 30, auto: 30 };
+  tick(s, 5, false, true);
+  assert.ok(s.balance > 0);
+  assert.equal(s.scenes[K]!.earned, 0);
+  // Свои клики и свой автофарм считаются сразу.
+  s.scenes[K]!.levels.auto = 1;
+  const own = autoIncome(s, K) * unit(K);
+  tick(s, 2, false, true);
+  close(s.scenes[K]!.earned / unit(K), (own * 2) / unit(K));
+  // Осмотрелся — дальше помогают все.
+  const [had, have] = [s.scenes[K]!.earned, s.balance];
+  tick(s, 1);
+  close((s.scenes[K]!.earned - had) / unit(K), (s.balance - have) / unit(K));
 });
 
 test('спадок копится от всех прошлых героев', () => {
@@ -507,7 +653,7 @@ test('карта: область возвращается за три шага, 
   assert.equal(openNext(s), false, 'за картой сцен нет');
   B.REGIONS.forEach((region, n) => {
     const base = force(s, D);
-    assert.ok(REGION_TEXTS[region.id].what && REGION_TEXTS[region.id].to && REGION_TEXTS[region.id].said && MAP_REGIONS[region.id].path);
+    assert.ok(REGION_TEXTS[region.id].to && REGION_TEXTS[region.id].said && MAP_REGIONS[region.id].path);
     let paid = 0;
     B.STEPS.forEach((step, k) => {
       const cost = goalCost(s)!;
@@ -545,7 +691,7 @@ test('карта: область возвращается за три шага, 
     makeOffer(s, D, Math.random);
     const { options } = s.scenes[D]!.offer!;
     assert.ok(!options.includes('nezlamnist') && !options.includes('hidnist'));
-    takeBonus(s, D, options[0]!);
+    takeBonus(s, D, options[0]!, Math.random);
   }
 });
 
@@ -621,7 +767,7 @@ test('рекорд: клик сильнее навсегда, но десята�
   makeOffer(s, K, Math.random);
   s.scenes[K]!.offer!.options = ['record'];
   const before = force(s, K);
-  assert.ok(takeBonus(s, K, 'record'));
+  assert.ok(takeBonus(s, K, 'record', Math.random));
   close(force(s, K), before * B.SHIFT_MULT * (1 + bonusSize(B.BONUS_RECORD, K)));
   close(s.hidnist, 180);
 });
@@ -778,7 +924,7 @@ test('сохранение до ремонта: прибор целый, зап�
   // Окно с бонусом очков было открыто ещё по старым правилам: карточка срабатывает по новым.
   s.scenes[Z]!.levels.point = 4;
   s.scenes[K]!.offer = { options: ['nezlamnist'], tranche: 0 };
-  assert.ok(takeBonus(s, K, 'nezlamnist'));
+  assert.ok(takeBonus(s, K, 'nezlamnist', Math.random));
   close(nezlamnistRate(s), 4 * B.POINT_NEZLAMNIST_PER_SEC * 1.05);
 });
 

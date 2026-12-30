@@ -1,4 +1,4 @@
-import { CATCH, EVENT_EVERY, PETTY, QUIZ, TAPE_FIRST, type FolderKind, type PettyId } from '../data/balance.ts';
+import { CATCH, EVENT_EVERY, PETTY, QUIZ, TAPE_FIRST, type FolderKind, type MiniId, type PettyId } from '../data/balance.ts';
 import type { MedalId } from './medals.ts';
 import type { RowKind } from '../data/scenes.ts';
 import { SCENES } from '../data/scenes.ts';
@@ -7,8 +7,9 @@ import { SCENES } from '../data/scenes.ts';
  *  Навсегда: more — сила клика, quote — автофарм, record — сила клика в обмен на часть гідності,
  *  nezlamnist и hidnist — эти очки прибывают быстрее, а герой заодно сильнее.
  *  Сразу: tranche — доход последней минуты.
- *  На время: rush — клики ×3, sale — несколько покупок дешевле. */
-export type BonusId = 'more' | 'quote' | 'record' | 'nezlamnist' | 'hidnist' | 'tranche' | 'rush' | 'sale';
+ *  На время: rush — клики ×3, sale — несколько покупок дешевле.
+ *  cat — «Кіт у мішку», один на всех: что внутри, решает случай. */
+export type BonusId = 'more' | 'quote' | 'record' | 'nezlamnist' | 'hidnist' | 'tranche' | 'rush' | 'sale' | 'cat';
 
 export interface Offer {
   options: BonusId[];
@@ -59,7 +60,7 @@ export interface Cases {
   items: CaseItem[];
   /** Через сколько секунд выйдет следующая плёнка. */
   nextTape: number;
-  /** Сколько плёнок уже вышло. С первой Міндіч уезжает. */
+  /** Сколько плёнок уже вышло. */
   tapes: number;
   /** Плёнки, которые не вышли из-за закона: после отмены выйдут разом. */
   heldBack: number;
@@ -113,6 +114,8 @@ export interface GameState {
   regions: number;
   /** Сколько шагов уже сделано в следующей области. */
   step: number;
+  /** Миниигры, на которых ошибались в этом круге. fails — сколько попыток уже истрачено, lost — сколько раз всё сгорело. */
+  minis: Partial<Record<MiniId, { fails: number; lost: number }>>;
   /** Финал досмотрен, дальше свободная игра. */
   free: boolean;
   /** Который круг: 0 — «2-3 неділі», 1 — «2-3 місяці», 2 — «2-3 роки». */
@@ -176,7 +179,7 @@ export interface GameState {
     silences: number;
     beavers: number;
     bills: number;
-    /** Сколько полей разминировал без помощи Патрона. */
+    /** Сколько полей прошёл с первой попытки. */
     fields: number;
     /** Самый длинный стрим, пока игра была закрыта, и самая длинная пауза между кликами, в секундах. */
     away: number;
@@ -206,6 +209,7 @@ export function newGame(): GameState {
     shame: false,
     regions: 0,
     step: 0,
+    minis: {},
     free: false,
     season: 0,
     medals: [],

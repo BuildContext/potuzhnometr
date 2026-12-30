@@ -1,9 +1,7 @@
-// Поле, которое разминирует Патрон. Нюхаешь клетку — узнаёшь, далеко ли ближайшая мина.
-// Проиграть нельзя и ничего не взрывается: не хватило попыток — остальное Патрон находит сам.
+// Миниигра «Патрон шукає міни». Нюхаешь клетку — узнаёшь, далеко ли ближайшая мина.
+// Ничего не взрывается: не хватило нюхов — остальное Патрон находит сам, а попытка потрачена.
 import * as B from '../data/balance.ts';
 import type { Random } from './actions.ts';
-import { earn } from './earn.ts';
-import { nextNeed } from './economy.ts';
 import type { GameState } from './state.ts';
 
 export type Find = 'mine' | 'bone' | 'boot' | 'can';
@@ -19,7 +17,7 @@ export interface Field {
 
 const { cols, rows, mines, bones, junk } = B.FIELD;
 
-export function newField(random: Random): Field {
+export function newField(random: Random, ease = 0): Field {
   const finds: (Find | null)[] = [
     ...Array<Find>(mines).fill('mine'), ...Array<Find>(bones).fill('bone'),
     ...Array.from({ length: junk }, (_, i): Find => (i % 2 ? 'can' : 'boot')),
@@ -29,7 +27,7 @@ export function newField(random: Random): Field {
     const j = Math.floor(random() * (i + 1));
     [finds[i], finds[j]] = [finds[j]!, finds[i]!];
   }
-  return { cells: finds.map((find) => ({ find, open: false })), tries: B.FIELD.tries, found: 0 };
+  return { cells: finds.map((find) => ({ find, open: false })), tries: B.FIELD.tries + ease, found: 0 };
 }
 
 /** Клетки по диагонали тоже соседние. */
@@ -58,16 +56,8 @@ export function sniff(field: Field, at: number): Find | 'nothing' | null {
   return cell.find ?? 'nothing';
 }
 
-/** Поле пройдено. share — какую долю мин нашёл игрок. Возвращает, что за это дали. Нашёл все — ещё и доход на минуту сильнее. */
-export function clearField(state: GameState, field: Field | null): { money: number; points: number } {
-  const share = field ? field.found / mines : 0;
-  if (field && foundAll(field)) {
-    state.stats.fields++;
-    state.timers.sapper = B.FIELD.seconds;
-  }
-  const money = state.minute * B.FIELD.minutes * share;
-  const points = Math.round(nextNeed(state, 'nezlamnist') * B.FIELD.reward * share);
-  earn(state, money);
-  state.nezlamnist += points;
-  return { money, points };
+/** Все мины нашёл игрок: минуту доход сильнее. clean — с первой попытки, за это медаль. */
+export function clearField(state: GameState, clean = true): void {
+  if (clean) state.stats.fields++;
+  state.timers.sapper = B.FIELD.seconds;
 }

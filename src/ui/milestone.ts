@@ -89,7 +89,7 @@ export class Milestone {
     const text = REGION_TEXTS[id];
     const left = REGIONS.length - state.regions;
     this.map.update(state.regions - 1, 2);
-    const [go] = this.show('region', T.regionTop, LOCK_MS, [{ text: T.regionButton, run: onDone }]);
+    const [go] = this.show('region', T.regionTop, LOCK_MS, [{ text: T.onward, run: onDone }]);
     this.button = go!;
     this.el.append(h('div', { class: 'milestone__card' },
       h('img', { class: 'milestone__emblem', src: art(`emblem_${id}`), alt: '', draggable: 'false' }),

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Герои из картинок пользователя: ведущая марафону, партнёр, три образа ТЦК и Міндіч.
 #   tools/heroes.sh                     все
-#   tools/heroes.sh host officer_duo    выбранные: host diplomat officer officer_duo officer_police mindich
-# Исходники: assets/raw/ref_{marathon,partners,tck_main,tck_duo,tck_police,mindich}.webp. Координаты — их точки.
+#   tools/heroes.sh host officer_duo    выбранные: host diplomat officer officer_duo officer_police mindich johnson trump
+# Исходники: assets/raw/ref_{marathon,partners,tck_main,tck_duo,tck_police,mindich,johnson,trump}.webp. Координаты — их точки.
 # У ведущей, военкома и Міндіча рука уже поднята. У остальных руки опущены и попали бы за трибуну: берём предплечье,
 # переворачиваем его кистью вверх и кладём под пальцы предмет. Суставы потом повторяются в styles.css.
 # Предметы рисует rsvg-convert (brew install librsvg): встроенный в magick SVG поворачивает в обратную сторону.
@@ -16,12 +16,18 @@ light=(-strip -quality 90 -define webp:alpha-quality=100 -define webp:method=6)
 # start <исходник> <ширина>x<высота> [точки просветов]: белый фон снаружи контура становится прозрачным.
 # WALL="x,y …" — перегородка там, где контура нет: без неё заливка протечёт внутрь.
 # Край контура полупрозрачен ровно настолько, насколько он светлее чёрного, поэтому белой каймы нет.
+# SOFT=1 — контур местами тонкий, и заливка по нему протекает: берём сам белый цвет, а потом подходим вплотную к чёрному.
 start() {
   size=$2; local fill=(-draw 'color 0,0 floodfill'); local p; for p in "${@:3}"; do fill+=(-draw "color $p floodfill"); done
   magick "assets/raw/$1.webp" -alpha off "$tmp/src.png"
   magick "$tmp/src.png" -colorspace gray -threshold 30% -type truecolor -fill none -stroke black -strokewidth 3 \
     ${WALL:+-draw "polyline $WALL"} -stroke none -bordercolor white -border 1 -fill red \
     "${fill[@]}" -shave 1x1 -fill black +opaque red -fill white -opaque red "$tmp/out.png"
+  if [ -n "${SOFT:-}" ]; then
+    local near=(); local i; for i in 1 2 3 4; do near+=(-morphology Dilate Diamond:1 "$tmp/light.png" -compose Multiply -composite); done
+    magick "$tmp/src.png" -colorspace gray -threshold 30% "$tmp/light.png"
+    magick "$tmp/src.png" -bordercolor white -border 1 -fuzz 5% -fill red "${fill[@]}" -shave 1x1 -fuzz 0 -fill black +opaque red -fill white -opaque red -colorspace gray "${near[@]}" "$tmp/out.png"
+  fi
   magick \( "$tmp/src.png" -colorspace gray -level '25%,93%' -negate \) \( "$tmp/out.png" -colorspace gray -negate \) \
     -compose Lighten -composite "$tmp/alpha.png"
   magick "$tmp/src.png" \( -size "$size" xc:'#0b0807' \) \( "$tmp/out.png" -colorspace gray \) -composite \
@@ -201,4 +207,43 @@ officer_police() {
   save officer_police 400x720+230+80 body=body_full; save officer_police2 400x720+530+80 body=body2_full
 }
 
-for hero in "${@:-host diplomat officer officer_duo officer_police mindich}"; do for h in $hero; do $h; magick identify -format '%f %wx%h %b\n' "$sprites/$h"[_2]*.webp; if [ -n "${KEEP:-}" ]; then mkdir -p "$KEEP/$h"; cp "$tmp"/*.png "$KEEP/$h"; fi; done; done
+# suit <герой> <"масштаб портрета и середина головы"> [дорисовать к голове]: партнёры в одинаковой позе, рука уже поднята.
+# Обводы head_line, arm_line и seam (что под подбородком и под рукавом) герой задаёт сам.
+suit() {
+  shape head "$head_line"; shape arm "$arm_line"; shape body '290,480 760,480 760,1000 290,1000'
+  magick "$tmp/head.png" -morphology Dilate Disk:1.5 "$tmp/near.png"
+  magick "$tmp/body.png" \( "$tmp/near.png" "$tmp/arm.png" -compose Lighten -composite -negate \) -compose Multiply -composite "$tmp/body.png"
+  part head; part arm near; part body
+  magick "$tmp/head_cut.png" -channel A -morphology Dilate Disk:3 +channel "$tmp/chin_cut.png"
+  magick "$tmp/body_cut.png" "$tmp/head_cut.png" -composite -channel A -morphology Dilate Disk:3 +channel "$tmp/over_cut.png"
+  under arm over 7 "$sleeve_line"; under body chin 7 "$collar_line"
+  # Контур рукава и ворота продолжен туда, где раньше его закрывали: рука уходит вверх, а щели нет.
+  prop sleeve 5 "<path d='$sleeve_ink'/>"; prop collar 5 "<path d='$collar_ink'/>"
+  magick "$tmp/arm_full.png" "$tmp/sleeve_prop.png" -composite "$tmp/arm_cut.png" -composite "$tmp/arm_done.png"; mv "$tmp/arm_done.png" "$tmp/arm_full.png"
+  magick "$tmp/body_full.png" "$tmp/collar_prop.png" -compose DstOver -composite "$tmp/body_done.png"; mv "$tmp/body_done.png" "$tmp/body_full.png"
+  if [ -n "${3:-}" ]; then prop chin 4.6 "$3"; magick "$tmp/head_cut.png" "$tmp/chin_prop.png" -composite "$tmp/head_done.png"; mv "$tmp/head_done.png" "$tmp/head_cut.png"; fi
+  save "$1" "$BOX" head=head_cut body=body_full arm=arm_full
+  idle "$1" $2
+}
+# Кадр шире обычного: у Джонсона в руке прапор, и он не должен обрезаться.
+BIG=720x880+152+72
+
+johnson() {
+  BOX=$BIG; SOFT=1 start ref_johnson 1024x1024 628,625
+  head_line='250,60 780,60 780,468 646,468 640,486 627.5,514 612.5,536.5 599,554.5 587.5,565.5 574,575.5 562.5,583 547.5,590 530,593.5 510,594 492.5,592.5 480,588.5 470,582 457.5,573 445,563.5 430,550 412.5,528.5 397.5,505 386,478.5 381,456 374,452 358,448 352,430 280,420'
+  arm_line='215,440 352,440 357,470 372,520 396,548 420,548 446,564 459,573 455.5,588 455.5,602 458,618 460.500,634 463,651 457,664 446,678 436,692 400,702 215,702'
+  sleeve_line='452,574 470,574 486,590 486,632 466,652 458,640 452,600'; sleeve_ink='M449 577 L460 571 L476 562 M462.500 652 L486 618'
+  collar_line='458,592 456,566 480,560 520,566 560,560 596,530 632,503 640,520 604,566 566,594 520,604 480,600'; collar_ink='M630 511 L600 498'
+  suit johnson ".9 512,340"
+}
+
+trump() {
+  BOX=$BIG; SOFT=1 start ref_trump 1024x1024 628,640
+  head_line='250,60 780,60 780,484 651,484 646,484 639.5,498.5 628,521 615.5,540 603,555 586,569 566,586 551,591 535,594 514,598.5 502,596.5 490,591 477.5,583.5 462.5,575 447.5,565 432.5,552 417.5,535 405,513.5 396,492 390,475 380,476 362,466 350,430 280,420'
+  arm_line='300,500 420,522 440,552 449,566 460,572 451.500,590 454.500,605 457.500,620 460,634 461.500,651 454,664 442,678 428,692 400,702 300,702'
+  sleeve_line='452,574 470,574 486,590 486,632 466,650 458,640 452,600'; sleeve_ink='M446 572 L458 566 L476 556 M461 651 L486 616'
+  collar_line='458,592 456,566 480,560 520,566 560,560 596,530 632,503 640,520 604,566 566,594 520,604 480,600'; collar_ink='M632 519 L602 504'
+  suit trump ".9 512,340" "<path d='M530 595.500 C538 595 546 593.500 554 590.500'/>"
+}
+
+for hero in "${@:-host diplomat officer officer_duo officer_police mindich johnson trump}"; do for h in $hero; do $h; magick identify -format '%f %wx%h %b\n' "$sprites/$h"[_2]*.webp; if [ -n "${KEEP:-}" ]; then mkdir -p "$KEEP/$h"; cp "$tmp"/*.png "$KEEP/$h"; fi; done; done

@@ -148,6 +148,17 @@ export const BONUS_SALE_BUYS = { base: 4, step: 2 };
 export const BONUS_SALE_OFF = 0.2;
 /** Первые два попапа за игру — по 2 варианта, дальше по 3. */
 export const SMALL_OFFERS = 2;
+/** «Кіт у мішку»: что внутри, видно только после выбора. Встаёт третьей карточкой, начиная с Зеленского.
+ *  rare — во сколько раз чаще него выпадает обычная карточка, good — доля удач. sizes — сколько он приносит или скидывает:
+ *  уровней строки, очков или минут дохода. Удача и беда одного размера, но ниже нуля ничего не уходит. */
+export const CAT = {
+  rare: 2, good: 0.6,
+  sizes: [
+    { chance: 0.6, levels: 10, points: 500, minutes: 1 },
+    { chance: 0.3, levels: 25, points: 1000, minutes: 2 },
+    { chance: 0.1, levels: 50, points: 2000, minutes: 5 },
+  ],
+} as const;
 
 /** Прибор стареет: каждые every сдвигов шкалы после ремонта — новая стадия, их три. На последней он ледве дише:
  *  клик и автофарм нынешнего героя слабее на loss. */
@@ -168,31 +179,99 @@ export const OPEN = {
   border: { price: 15_000_000, nezlamnist: 8000, hidnist: 4000 },
 };
 
+/** Миниигры: поле Патрона, «Арестовалол», «Карти є», «Піп», ВЛК, «Мініпокер», «Кава в Монако», а на карте «Навігатор»,
+ *  «Боброва гребля», «Склади мапу», «Стіна» и «Демонтаж зайвого моста». Кто за кем — scenes.ts и REGIONS. */
+export type MiniId = 'field' | 'drops' | 'cards' | 'beep' | 'board' | 'poker' | 'coffee' | 'route' | 'dam' | 'raccoon' | 'jigsaw' | 'wall' | 'bridge';
+/** Ошибиться можно tries раз, потом сгорает всё, что шло на открытие. После каждого пожара игра чуть легче, но не больше ease раз. */
+export const MINI = { tries: 3, ease: 3 } as const;
+
 /** Карта. Область стоит все три вида очков, и они тратятся. Гідності просят меньше: кто на каждую плёнку
  *  отвечал «це монтаж», иначе по полчаса ждал бы её одну. */
 export const REGIONS = [
-  { id: 'kharkiv', price: 1_000_000, nezlamnist: 700, hidnist: 700 },
-  { id: 'zaporizhzhia', price: 6_500_000, nezlamnist: 2300, hidnist: 2100 },
-  { id: 'kherson', price: 20_000_000, nezlamnist: 4000, hidnist: 3300 },
-  { id: 'donetsk', price: 45_000_000, nezlamnist: 6000, hidnist: 4500 },
-  { id: 'luhansk', price: 85_000_000, nezlamnist: 7500, hidnist: 5700 },
-  { id: 'crimea', price: 150_000_000, nezlamnist: 9000, hidnist: 6500 },
-] as const;
+  { id: 'kharkiv', price: 1_000_000, nezlamnist: 700, hidnist: 700, mini: 'route' },
+  { id: 'zaporizhzhia', price: 6_500_000, nezlamnist: 2300, hidnist: 2100, mini: 'dam' },
+  { id: 'kherson', price: 20_000_000, nezlamnist: 4000, hidnist: 3300, mini: 'raccoon' },
+  { id: 'donetsk', price: 45_000_000, nezlamnist: 6000, hidnist: 4500, mini: 'jigsaw' },
+  { id: 'luhansk', price: 85_000_000, nezlamnist: 7500, hidnist: 5700, mini: 'wall' },
+  { id: 'crimea', price: 150_000_000, nezlamnist: 9000, hidnist: 6500, mini: 'bridge' },
+] as const satisfies { id: string; price: number; nezlamnist: number; hidnist: number; mini: MiniId }[];
 export type RegionId = (typeof REGIONS)[number]['id'];
 /** Каждая область: во столько раз сильнее клик на карте. Прибавка делится на три шага поровну. */
 export const REGION_MULT = 1.4;
-/** Область возвращается за три шага: каждый берёт свою долю цены и свои очки. Вместе — ровно цена области. */
+/** Область возвращается за три шага: каждый берёт свою долю цены и свои очки. Вместе — ровно цена области. Первый — миниигра. */
 export const STEPS = [
-  { id: 'mines', price: 0.2, nezlamnist: 0, hidnist: 0 },
+  { id: 'mini', price: 0.2, nezlamnist: 0, hidnist: 0 },
   { id: 'light', price: 0.35, nezlamnist: 1, hidnist: 0 },
   { id: 'train', price: 0.45, nezlamnist: 0, hidnist: 1 },
 ] as const;
 export type StepId = (typeof STEPS)[number]['id'];
 
-/** Поле, которое разминирует Патрон. tries — сколько раз можно понюхать, косточка добавляет ещё один.
- *  Не нашёл всё — остальное Патрон найдёт сам, но награда меньше. Никто не взрывается.
- *  Нашёл все мины сам — доход в mult раз больше на seconds секунд. */
-export const FIELD = { cols: 5, rows: 4, mines: 3, tries: 6, bones: 1, junk: 3, minutes: 1, reward: 0.05, mult: 3, seconds: 60 } as const;
+/** Поле, которое разминирует Патрон. tries — сколько раз можно понюхать, косточка добавляет ещё один, как и каждый прошлый пожар.
+ *  Не нашёл всё — попытка сгорела, остальное Патрон находит сам: никто не взрывается.
+ *  Нашёл все мины — доход в mult раз больше на seconds секунд, а на карте ещё деньги и очки. */
+export const FIELD = { cols: 5, rows: 4, mines: 3, tries: 6, bones: 1, junk: 3, mult: 3, seconds: 60 } as const;
+
+/* Числа миниигр. Пара [в начале, в конце] — игра разгоняется. easier — насколько легче после каждого пожара. Подобраны
+   по придуманным игрокам в tests/minis.test.ts: внимательный проходит почти всегда, кто тычет наугад — нет. */
+
+/** «Арестовалол». Стрелка от 0 (спит) до 1 (паника), продержаться seconds секунд. news — на сколько толкает новость, drop — капля. */
+export const DROPS = {
+  seconds: 12, start: 0.45, calm: [0.24, 0.72], drift: 0.1,
+  news: { low: 0.14, mid: 0.26, big: 0.42 }, every: [1.5, 0.95], shove: 0.45,
+  drop: { size: 0.14, flight: 0.34, shove: 0.22 }, easier: 0.12,
+} as const;
+/** «Карти є»: по раундам — сколько раз меняют карты местами и за сколько секунд каждую пару. */
+export const CARDS = { rounds: [{ swaps: 5, seconds: 0.46 }, { swaps: 7, seconds: 0.35 }, { swaps: 9, seconds: 0.27 }], easier: 0.16 } as const;
+/** «Піп». Лента считается в буквах: speed — букв в секунду, frame — полширины рамки, gap — просвет между словами. */
+export const BEEP = { good: 6, bad: 8, speed: [8.5, 12.5], frame: 4.4, gap: 2.6, lead: 13, easier: 0.1 } as const;
+/** ВЛК: сколько в очереди и сколько секунд на каждого. */
+export const BOARD = { fit: 8, vip: 5, seconds: [3.2, 1.5], easier: 0.18 } as const;
+/** «Мініпокер»: сколько раздач выиграть, сколько раз можно спасовать и сколько секунд думать, сначала и потом. */
+export const POKER = { wins: 3, chips: 3, seconds: [10, 6.5], easier: 0.25 } as const;
+/** «Кава в Монако». Точки дороги: машина длиной van, шлагбаумы через gap. open и closed — сколько секунд он поднят и опущен,
+ *  swing — за сколько поворачивается. seconds — когда остынет кофе. */
+export const COFFEE = {
+  seconds: 18, speed: 560, gas: 1400, brake: 1900, van: 290, first: 620, gap: [700, 860], tail: 520,
+  open: [2, 1.55], closed: [1.2, 1.5], swing: 0.3, easier: 0.13,
+} as const;
+/** «Боброва гребля»: просветы, ширина опор и как быстро растёт колода. perfect — насколько близко к середине значит «рівно». */
+export const DAM = { spans: 5, gap: [140, 330], pier: [150, 96], grow: 340, max: 640, perfect: 13, easier: 20 } as const;
+/** «Демонтаж». Углы в градусах, период — туда и обратно, секунды. power — от слабого до сильного броска, долей полной дальности. */
+export const FLAMINGO = { angle: [24, 72], turn: 2.1, power: [0.5, 1.06], pull: 1.7, body: 16, easier: 0.16 } as const;
+
+/** «Навігатор». Дорога меряется секундами спокойной езды, к концу едут в pace раз быстрее. gap — между заставами, two — как часто
+ *  заняты две полосы из трёх, rope — насколько сзади танк, turn — полос в секунду, pull — как резво он тянется следом. */
+export const ROUTE = {
+  length: 25, pace: 1.65, first: 2.4, clear: 1.4, gap: [1.3, 1.08], two: [0.3, 0.85], bear: 0.4,
+  turn: 4.4, rope: 0.22, pull: 9, wide: 0.62, easier: 0.12,
+} as const;
+/** «Склади мапу». seconds — за сколько рука ведёт линию, back и slip — на сколько её отбрасывает верный кусок и двигает неверный.
+ *  near — на сколько точек карты можно промахнуться, again — с каким запасом начинается следующая попытка. */
+export const JIGSAW = { seconds: 22, back: 0.04, slip: 0.06, near: 42, again: 0.3, easier: 0.16 } as const;
+/** «Стіна». Готово start кирпичей из cols × rows: это и есть 51,4%. every — через сколько секунд новая рука, hand — сколько она
+ *  тянется, держится и несёт. stock и supply — сколько кирпичей на поддоне и как часто подвозят. mason и rich — как часто приходит
+ *  свой и недоторканный. again и each — новый срок после промаха. */
+export const WALL = {
+  cols: 7, rows: 5, start: 18, seconds: 21, first: 0.8, every: [0.95, 0.5], hand: { down: 0.8, hold: 0.42, up: 0.6 }, hurry: 0.28,
+  stock: 3, supply: 0.78, ouch: 0.5, mason: 0.2, rich: 0.24, again: 7, each: 0.95, easier: 0.14,
+} as const;
+
+/** «Єнот летить додому». Точки мира, 0 — вода. lift и fall — как тянут дрон и земля, fast — быстрее не бывает, hang — сколько
+ *  дрон висит сам в начале и после промаха. body — чем єнот с дроном цепляется, wide — ширина помехи. every — между помехами,
+ *  gap — просвет, reach — на столько самое большее меняется высота. raft, bear и step — плот, медведь с сачком и на сколько выше
+ *  каждый следующий. hat: from — с какого расстояния бросают, pair — между соседними шапками, hole — дыра в стене. plan — помехи
+ *  по порядку. */
+export const RACCOON = {
+  speed: [335, 435], lift: 1150, fall: 900, fast: 330, hang: [1.6, 0.9], body: { w: 92, h: 110 }, wide: 92,
+  first: 860, every: [620, 690], tail: 760, again: 560, gap: [262, 218], reach: 250,
+  raft: 34, bear: 130, step: 64, most: 6, hop: [12, 38], sway: [10, 32], beat: { hop: 4.2, sway: 1.7 },
+  hat: { from: 840, room: 360, reach: 34, speed: 330, weight: 200, w: 40, h: 26, pair: 104, hole: 232, away: [80, 150] },
+  plan: [
+    { bears: 1, net: false }, { bears: 0, net: true }, { bears: 2, net: false, hats: 1 }, { bears: 2, net: true }, { bears: 1, net: false, hats: 2 },
+    { bears: 0, net: true }, { bears: 3, net: false, hats: 'wall' }, { bears: 4, net: true }, { bears: 6, net: true },
+  ] as { bears: number; net: boolean; hats?: 0 | 1 | 2 | 'wall' }[],
+  easier: 0.07,
+} as const;
 
 /** Круги: «2-3 неділі», «2-3 місяці», «2-3 роки». Во столько раз сильнее всё, чтобы второй раз шло быстрее. */
 export const SEASON_MULT = [1, 5, 25] as const;
@@ -205,6 +284,9 @@ export const MEDAL_MULT = 0.01;
 /** Строка проявляется, когда набрана такая доля её цены. */
 export const REVEAL_SHARE = 0.5;
 
+/** Столько секунд стрелку нового героя двигает только он сам, а доход прошлых идёт в баланс. Иначе они заполняли бы
+ *  его первые шкалы ещё за завесой, и окно с бонусом вставало бы раньше, чем он поздоровается. */
+export const OWN_START_SECONDS = 10;
 /** Шкала заполнилась: столько миллисекунд герой радуется, потом встаёт попап бонуса. */
 export const BONUS_AFTER_MS = 230;
 /** Попап бонуса не реагирует столько миллисекунд после появления и после каждого клика по инерции. */

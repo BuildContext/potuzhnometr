@@ -1,0 +1,484 @@
+/* Миниигры. Рамка — src/ui/mini.ts, сами игры — src/ui/minis. Мир игры меряется своими точками, на экран его растягивает
+   transform: у телефона и большого монитора картинка одна. --px — сколько таких точек в одной настоящей. */
+
+.mini { position: fixed; inset: 0; z-index: 44; overflow: hidden; background: var(--ink); outline: none; touch-action: none; }
+/* Под игрой ничего не видно, рисовать это незачем. */
+.app:has(> .mini:not([hidden])) > :is(.stage, .panel, .hud, .menu) { visibility: hidden; }
+.mini__bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
+.mini__world { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; }
+.mini__world > *, .mini__pic { position: absolute; left: 0; top: 0; }
+.mini__pic { max-width: none; pointer-events: none; }
+/* Какой точкой картинка стоит: серединой низа или серединой. */
+.mini__pic--foot { translate: -50% -100%; transform-origin: 50% 100%; }
+/* Герой: --h — его рост. Стоит по пояс, а --whole целиком, подошвами на своей точке. */
+.mini__doll { --shift: 0px; --desk: 0px; width: 0; height: 0; pointer-events: none; }
+.mini__doll--whole { --desk: calc(var(--h) * .303); }
+
+.mini__head { position: absolute; inset: 0 0 auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px 12px; padding: 10px 14px 0; pointer-events: none; }
+.mini__head > * { padding: .28em .75em .34em; border: var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 3px 0 var(--ink); line-height: 1.15; white-space: nowrap; }
+.mini__name { justify-self: start; font: 17px var(--display); }
+.mini__score { font: 19px var(--display); background: #ffd45e !important; font-variant-numeric: tabular-nums; }
+.mini__score:empty { visibility: hidden; }
+.mini__tries { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 700; }
+.mini__tries i { width: 15px; height: 15px; border: 2.500px solid var(--ink); border-radius: 50%; background: var(--brick); }
+.mini__tries i.is-out { background: none; opacity: .35; }
+.mini.is-tall .mini__head { grid-template-columns: 1fr auto; padding: 8px 8px 0; }
+.mini.is-tall .mini__name { font-size: 15px; }
+.mini.is-tall .mini__score { grid-column: 1 / -1; justify-self: center; font-size: 16.5px; }
+.mini.is-tall .mini__tries { grid-column: 2; grid-row: 1; font-size: 14px; }
+.mini.is-tall .is-long .mini__name { font-size: clamp(11px, 3.5vw, 15px); }
+.mini.is-tall .is-long .mini__tries > span { display: none; }
+.mini__hint {
+  position: absolute; left: 50%; bottom: calc(9px + var(--safe-b)); width: max-content; max-width: calc(100% - 16px); margin: 0; padding: .3em .9em .38em; translate: -50%;
+  border-radius: 11px; background: rgb(43 28 18 / .84); color: #fff8ea; font-size: 15px; font-weight: 600; line-height: 1.2; text-align: center; pointer-events: none;
+}
+.mini__hint .keys { display: none; }
+@media (hover: hover) and (pointer: fine) { .mini__hint .keys { display: inline; } .mini__hint .no-keys { display: none; } }
+
+.mini__card {
+  position: absolute; left: 50%; top: 50%; width: min(460px, calc(100% - 20px)); max-height: calc(100% - 16px); padding: 20px 24px 24px; overflow: hidden auto; translate: -50% -50%;
+  border: 5px solid var(--ink); border-radius: 26px; background: var(--paper); box-shadow: 0 9px 0 var(--ink); text-align: center;
+}
+.mini__card.is-pop { animation: pop .3s cubic-bezier(.3, 1.5, .5, 1); }
+.mini__card p { margin: 0; text-wrap: balance; }
+.mini__card h2 { margin: 0 0 8px; font: clamp(24px, 6.4vmin, 36px)/1.06 var(--display); color: #b2371f; text-wrap: balance; }
+.mini__icon { height: 104px; max-width: 70%; margin: 0 auto 8px; object-fit: contain; }
+.mini__card .mini__how { font-size: 17.5px; font-weight: 600; line-height: 1.25; }
+.mini__card .mini__rule { margin-top: 10px; font-size: 15px; font-weight: 700; color: #7a5f42; }
+.mini__card .mini__joke { font-size: 21px; font-weight: 700; line-height: 1.18; }
+.mini__sum { display: block; margin: -2px 0 10px; font: clamp(22px, 6vmin, 31px)/1.1 var(--display); }
+.mini__card .curtain__go { display: block; margin: 18px auto 0; transition: opacity .2s; }
+.mini__card .curtain__go:disabled { opacity: .45; }
+.mini__row { display: flex; justify-content: center; gap: 12px; margin-top: 14px; }
+.mini__row .milestone__minor { text-align: center; }
+.mini__row small { display: block; font-size: 12px; font-weight: 600; line-height: 1.1; color: #7a5f42; }
+/* Карточка на игре: игра за ней темнее. */
+.mini::before { content: ''; position: absolute; inset: 0; z-index: 1; background: rgb(43 28 18 / .5); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.mini:is([data-stage='intro'], [data-stage='miss'], [data-stage='won'], [data-stage='burnt'])::before { opacity: 1; }
+.mini > :is(.mini__head, .mini__hint, .mini__card) { z-index: 2; }
+.mini:not([data-stage='play'], [data-stage='stop']) .mini__hint { visibility: hidden; }
+
+.mini__fire { position: relative; height: 82px; margin: 0 auto 6px; }
+.mini__fire i { position: absolute; left: 50%; bottom: 0; width: 62px; height: 62px; margin-left: -31px; border: 5px solid var(--ink); border-radius: 0 62% 50% 62%; background: #e57a2c; rotate: 45deg; transform-origin: 100% 100%; animation: flame .3s ease-in-out infinite alternate; }
+.mini__fire i:nth-child(1) { translate: -34px 6px; scale: .72; animation-delay: -.12s; }
+.mini__fire i:nth-child(2) { translate: 34px 6px; scale: .72; animation-delay: -.2s; }
+.mini__fire i:nth-child(3) { background: radial-gradient(circle at 74% 74%, #ffd45e 0 34%, #e57a2c 35%); }
+@keyframes flame { from { transform: skew(-5deg, 4deg) scale(.94); } to { transform: skew(5deg, -4deg) scale(1.08); } }
+
+.mini__shout {
+  z-index: 9; font: 58px/1 var(--display); color: #ffc34d; -webkit-text-stroke: 11px var(--ink); paint-order: stroke fill; white-space: nowrap; pointer-events: none;
+  animation: shout 1s ease-out forwards;
+}
+.mini__shout.is-bad { color: #ff8a5c; }
+@keyframes shout {
+  0% { transform: translate(-50%, -50%) scale(.4); opacity: 0; }
+  16% { transform: translate(-50%, -50%) scale(1.14); opacity: 1; }
+  26%, 74% { transform: translate(-50%, -54%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -110%) scale(.96); opacity: 0; }
+}
+
+/* Облачко. Хвостик слева, а .is-above висит над говорящим, хвостик снизу. */
+.mini__bubble {
+  width: max-content; max-width: 320px; margin: 0; padding: .5em .8em .56em; border: var(--line); border-radius: 17px; background: #fff8ea;
+  font-size: max(21px, calc(14.5px * var(--px))); font-weight: 600; line-height: 1.16; text-wrap: balance; pointer-events: none;
+}
+.mini__bubble { translate: 0 -50%; }
+.mini__bubble::before, .mini__bubble::after { content: ''; position: absolute; top: 50%; border: solid transparent; translate: 0 -50%; }
+.mini__bubble::before { left: -17px; border-width: 9px 17px 9px 0; border-right-color: var(--ink); }
+.mini__bubble::after { left: -10px; border-width: 6px 12px 6px 0; border-right-color: #fff8ea; }
+.mini__bubble.is-above { translate: -50% -100%; }
+.mini__bubble.is-above::before { left: 50%; top: 100%; border-width: 17px 9px 0; border-color: var(--ink) transparent transparent; translate: -50% 0; }
+.mini__bubble.is-above::after { left: 50%; top: 100%; border-width: 12px 6px 0; border-color: #fff8ea transparent transparent; translate: -50% -2px; }
+
+.mini__bubble.is-under { translate: -50% 0; }
+.mini__bubble.is-under::before { left: 50%; top: auto; bottom: 100%; border-width: 0 9px 17px; border-color: transparent transparent var(--ink); translate: -50% 0; }
+.mini__bubble.is-under::after { left: 50%; top: auto; bottom: 100%; border-width: 0 6px 12px; border-color: transparent transparent #fff8ea; translate: -50% 2px; }
+
+/* Вода — на фоне. Опоры и всё, что в неё упало, кончаются на её уровне, а на срезе лежит пена. */
+.mini__air { overflow: hidden; }
+.mini__air > * { position: absolute; left: 0; top: 0; }
+.mini__foam { aspect-ratio: 4.2; translate: -50% -50%; border-radius: 50%; background: rgb(236 248 250 / .62); box-shadow: 0 0 0 5px rgb(236 248 250 / .26), 0 0 0 13px rgb(236 248 250 / .12); pointer-events: none; }
+.mini__splash { width: 190px; translate: -50% -88%; transform-origin: 50% 100%; animation: splash .7s ease-out forwards; }
+@keyframes splash { 0% { transform: scale(.3, .1); } 35% { transform: scale(1.05, 1.1); } 70% { transform: scale(1.1, .9); opacity: 1; } 100% { transform: scale(1.2, .4); opacity: 0; } }
+
+/* ---------- поле Патрона ---------- */
+
+/* Соняшники поднимаются к заголовку, горбики стоят на траве. */
+[data-mini='field'] .mini__bg { inset: auto 0 0; height: 126%; }
+
+.mini-field__prize {
+  margin: 0; padding: .2em .85em .26em; translate: -50%; border: var(--line); border-radius: 11px; background: var(--paper-dim);
+  font-size: max(18px, calc(13px * var(--px))); font-weight: 700; line-height: 1.2; white-space: nowrap;
+}
+.mini-field__prize.is-won { background: #ffd45e; font-weight: 800; animation: won .5s ease-in-out infinite alternate; }
+.mini-field__prize.is-lost { visibility: hidden; }
+@keyframes won { from { scale: 1; } to { scale: 1.08; } }
+.mini-field__grid { display: grid; }
+.mini-field__cell { position: relative; display: grid; align-content: end; height: calc(var(--cell) / 1.42); }
+.mini-field__cell img { width: 96%; margin: 0 2%; transform-origin: 50% 90%; transition: transform .1s; }
+.mini-field__cell:not(.is-open):hover img { transform: scale(1.07); }
+.mini-field__cell:not(.is-open):active img { transform: scale(.95); }
+.mini-field__cell.is-open { cursor: default; }
+.mini-field__cell.is-dug img { animation: prop-in .4s cubic-bezier(.3, 1.6, .5, 1); }
+.mini-field__cell.is-mine { z-index: 1; }
+.mini-field__heat { position: absolute; left: 50%; bottom: 0; padding: 0 .5em .08em; border: 2px solid var(--ink); border-radius: 7px; background: #8fc1cc; font-size: max(calc(var(--cell) * .115), calc(11.5px * var(--px))); line-height: 1.25; translate: -50%; }
+.mini-field__heat:empty { display: none; }
+.mini-field__cell[data-heat='warm'] .mini-field__heat { background: #ffc34d; }
+.mini-field__cell[data-heat='hot'] .mini-field__heat { background: var(--brick); color: #fff8ea; }
+
+/* ---------- «Арестовалол» ---------- */
+
+.mini-drops__dial text { font: 800 27px 'Rubik Variable', sans-serif; fill: var(--ink); text-anchor: middle; }
+.mini-drops__needle { transform-box: view-box; transform-origin: 230px 222px; }
+.mini-drops__jar { translate: -50% -80%; transform-origin: 50% 80%; }
+.mini-drops__drop { width: 20px; height: 20px; margin: -10px; border: 3px solid var(--ink); border-radius: 0 55% 50% 55%; background: #c8743a; rotate: 45deg; }
+.mini-drops__news {
+  z-index: 3; padding: .28em .7em .34em; translate: -100% -50%; border: 4px solid var(--ink); border-radius: 13px; background: #fff8ea; box-shadow: 0 4px 0 var(--ink);
+  font-size: max(24px, calc(15px * var(--px))); font-weight: 800; line-height: 1.1; white-space: nowrap;
+}
+.mini-drops__news.is-mid { background: #ffc34d; }
+.mini-drops__news.is-big { background: var(--brick); color: #fff8ea; font-size: max(30px, calc(18px * var(--px))); }
+.mini-drops__news.is-hit { opacity: 0; scale: 1.25; transition: opacity .22s, scale .22s; }
+.mini-drops__table { border-top: 5px solid var(--ink); background: repeating-conic-gradient(#fbeed3 0 25%, #cf5a34 0 50%) 0 0 / 56px 56px; }
+.mini-lady { width: 0; height: 0; pointer-events: none; }
+.mini-lady__part { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+/* Лица лежат стопкой: новое проступает поверх старого. */
+.mini-lady__part:nth-child(2) .mini__pic { opacity: 0; }
+.mini-lady__part:nth-child(2) .mini__pic.is-old { opacity: 1; }
+.mini-lady__part:nth-child(2) .mini__pic.is-on { z-index: 1; opacity: 1; animation: face .11s linear; }
+@keyframes face { from { opacity: 0; } }
+.mini-lady__part .mini-lady__lids.mini-lady__lids { z-index: 2; opacity: 1; clip-path: inset(50.5% 16% 38% 16% round 40px); }
+.mini-lady__hands { clip-path: polygon(0 0, 25% 0, 25% 33%, 22.5% 40%, 22.5% 58%, 14% 64%, 0 64%, 0 0, 100% 0, 100% 64%, 86% 64%, 77.5% 58%, 77.5% 40%, 75% 33%, 75% 0); }
+.mini-lady__curler { z-index: 4; translate: -50% -50%; }
+.mini-lady__snore { position: absolute; left: 0; top: 0; font-family: var(--display); color: #fff8ea; -webkit-text-stroke: .16em var(--ink); paint-order: stroke fill; visibility: hidden; }
+.mini-lady__snore b { position: absolute; left: -.2em; top: -8.3em; opacity: 0; }
+.is-asleep .mini-lady__snore { visibility: visible; }
+.is-asleep .mini-lady__snore b { animation: snore 1.9s ease-out infinite; }
+.is-asleep .mini-lady__snore b:nth-child(1) { animation-delay: .5s; }
+.is-asleep .mini-lady__snore b:nth-child(2) { animation-delay: .85s; }
+.is-asleep .mini-lady__snore b:nth-child(3) { animation-delay: 1.2s; }
+@keyframes snore { 0% { transform: translate(-.4em, .9em) scale(.35); opacity: 0; } 25% { opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(1.5em, -1.5em) scale(1.15); opacity: 0; } }
+@keyframes jitter { from { rotate: -1.6deg; } to { rotate: 1.6deg; } }
+
+/* ---------- «Карти є» ---------- */
+
+.mini-cards__card { cursor: default; }
+.mini-cards__card > * { display: block; }
+.mini-cards__card .mini__pic { position: static; width: 100%; }
+.mini-cards__face { position: relative; }
+.mini-cards__face b { position: absolute; inset: 12% 10%; display: grid; place-items: center; font: 22px/1.14 var(--display); color: #5c4632; text-align: center; }
+.mini-cards__trident { position: absolute; left: 50%; top: 50%; width: 54%; translate: -50% -50%; }
+.mini-cards__card.is-open { cursor: pointer; }
+.mini-cards__card.is-open:hover { translate: 0 -8px; }
+/* Рукав длиннее картинки: он уходит за верх экрана. */
+.mini-cards__hand { translate: -50% -100%; pointer-events: none; }
+.mini-cards__hand img { position: static; width: 100%; }
+.mini-cards__hand i { position: absolute; bottom: calc(100% - 6px); left: 0; width: 79%; height: 900px; border: solid #0c0a10; border-width: 0 4px; background: linear-gradient(90deg, #24344f 0 82%, #1b2538 0); }
+.mini-cards__hand.is-right i { left: 21%; background: linear-gradient(90deg, #1b2538 0 0, #24344f 0 82%, #1b2538 0); }
+.mini-cards__tie { width: auto; translate: -50% 0; }
+.mini-cards__words { z-index: 8; text-align: center; }
+
+/* ---------- «Піп» ---------- */
+
+.mini-beep__tape { overflow: hidden; border: solid var(--ink); border-width: 5px 0; background: linear-gradient(#fff8ea, #ecd5a4); }
+.mini-beep__desk { border-top: 5px solid var(--ink); background: linear-gradient(#5f7f92 0 12px, #2b1c12 12px 16px, #35566e 16px, #1f3a50); }
+.mini-beep__word { position: absolute; left: 0; top: 0; height: 100%; display: grid; place-items: center; font-size: 45px; font-weight: 800; line-height: 1; white-space: nowrap; will-change: transform; }
+.is-tall .mini-beep__word { font-size: 40px; }
+.mini-beep__word > span { padding: .1em .22em .16em; border-radius: 9px; }
+.mini-beep__word.is-beeped > span { background: var(--ink); color: transparent; }
+.mini-beep__word.is-beeped::after { content: 'ПІП'; position: absolute; font: 36px var(--display); color: #ffc34d; }
+.mini-beep__word:is(.is-passed, .is-wrong) > span { background: var(--brick); color: #fff8ea; }
+.mini-beep__frame { translate: -50%; border: 9px solid var(--brick); border-radius: 20px; box-shadow: 0 0 0 4px var(--ink), inset 0 0 0 4px var(--ink); pointer-events: none; }
+.mini-beep__frame.is-hit { animation: censor .3s ease-out; }
+@keyframes censor { 30% { scale: 1.05 1.12; } }
+.mini-beep__button { aspect-ratio: 628 / 581; pointer-events: none; }
+.mini-beep__button .mini__pic { top: auto; bottom: 0; width: 100%; }
+.mini-beep__button b { position: absolute; left: 49.4%; top: 17.5%; font: 40px/1 var(--display); color: #fff8ea; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; translate: -50% -50%; }
+.mini-beep__button.is-down b { top: 39%; }
+
+/* ---------- ВЛК ---------- */
+
+.mini-board__chart { display: grid; justify-items: center; translate: -50% -50%; font: 800 1em/1.02 'Rubik Variable', sans-serif; color: #2b1c12; letter-spacing: .16em; text-indent: .16em; opacity: .86; }
+.mini-board__chart b { font-size: 5.6em; }
+.mini-board__chart b:nth-child(2) { font-size: 4.2em; }
+.mini-board__chart b:nth-child(3) { font-size: 3em; }
+.mini-board__chart b:nth-child(4) { font-size: 2.1em; }
+.mini-board__guest { width: 0; height: 0; }
+.mini-board__guest .mini__pic { translate: -50% -100%; }
+.mini-board__guest.is-angry .mini__pic { animation: jitter .08s steps(2, jump-none) infinite alternate; }
+.mini-board__desk { border-top: 6px solid var(--ink); background: linear-gradient(#a8693a 0 26px, #2b1c12 26px 31px, #8a5128 31px); }
+.mini-board__name { padding: .16em .7em .22em; translate: -50%; border: var(--line); border-radius: 11px; background: #fff8ea; font: max(25px, calc(15px * var(--px)))/1.15 var(--display); white-space: nowrap; }
+.mini-board__time { height: 18px; padding: 0; translate: -50%; border: 4px solid var(--ink); border-radius: 10px; background: #5b3a1d; overflow: hidden; }
+.mini-board__time i { display: block; height: 100%; background: #8d9247; transform-origin: 0 50%; }
+.mini-board__time.is-low i { background: #e5492d; }
+.mini-board__stamp { transition: scale .08s; }
+.mini-board__stamp .mini__pic { position: static; width: 100%; }
+.mini-board__stamp b { position: absolute; left: 0; right: 0; bottom: 11%; font: 24px/1 var(--display); color: #fff8ea; text-align: center; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+.is-tall .mini-board__stamp b { font-size: 30px; }
+.mini-board__stamp.is-hit { animation: thump .24s ease-out; }
+@keyframes thump { 40% { translate: 0 26px; scale: 1.06 .9; } }
+.mini-board__mark {
+  position: absolute; left: 0; bottom: 130px; padding: .06em .4em .12em; translate: -50% 0; rotate: -13deg; border: 7px double; border-radius: 10px; background: rgb(255 248 234 / .86);
+  font: 40px/1.1 var(--display); text-transform: uppercase; white-space: nowrap; animation: stamp .16s ease-out;
+}
+.mini-board__mark.is-yes { color: #3b7a3f; }
+.mini-board__mark.is-no { color: #c22f16; }
+.mini-board__mark.is-late { bottom: 200px; rotate: 8deg; animation: stamp .2s .5s ease-out backwards; }
+.mini-board__note { width: max-content; margin: 0; padding: .3em .9em .38em; translate: -50%; border: var(--line); border-radius: 12px; background: #fff8ea; font-size: max(23px, calc(14.5px * var(--px))); font-weight: 700; line-height: 1.15; text-align: center; text-wrap: balance; }
+.mini-board__note.is-pop { animation: pop .2s cubic-bezier(.3, 1.6, .5, 1); }
+
+/* ---------- «Кава в Монако» ---------- */
+
+.mini-road__view { object-fit: cover; object-position: 0 100%; }
+.mini-road__dashes { height: 11px; background: repeating-linear-gradient(90deg, #f1e6cf 0 calc(100px * var(--zoom, 1)), transparent 0 calc(200px * var(--zoom, 1))); opacity: .8; }
+.mini-road__van { translate: 0 -100%; transform-origin: 50% 100%; }
+.mini-road__van .mini__pic { position: static; width: 100%; }
+.mini-road__van.is-hit { animation: jitter .07s steps(2, jump-none) 6 alternate; }
+.mini-road__steam { position: absolute; left: 47%; top: 3%; }
+.mini-road__note { z-index: 3; translate: -50% -50%; }
+.mini-road__steam i { position: absolute; left: 0; bottom: 0; width: 13px; height: 46px; border: solid #fff; border-width: 0 0 0 5px; border-radius: 50%; opacity: 0; animation: steam 1.3s linear infinite; }
+.mini-road__steam i:nth-child(2) { left: 13px; animation-delay: -.45s; }
+.mini-road__steam i:nth-child(3) { left: -13px; animation-delay: -.9s; }
+@keyframes steam { 0% { transform: translate(0, 6px) scale(.6); opacity: 0; } 35% { opacity: .9; } 100% { transform: translate(-22px, -44px) scale(1.1); opacity: 0; } }
+.mini-road__post { width: calc(84px * var(--zoom)); translate: -50% -100%; }
+.mini-road__post.is-warning { filter: brightness(1.35) saturate(1.5); }
+.mini-road__gate { width: 0; height: 0; }
+/* Стрела лежит концом влево, навстречу машине, и поднимается вокруг стойки. */
+.mini-road__arm { position: absolute; right: 0; top: 0; width: calc(200px * var(--zoom)); transform-origin: 100% 50%; translate: 0 -50%; }
+.mini-road__arm .mini__pic { position: static; width: 100%; transform: scaleX(-1); }
+.mini-road__sign { width: 0; height: 0; }
+.mini-road__sign::before { content: ''; position: absolute; left: -4px; bottom: 0; width: 8px; height: calc(150px * var(--zoom)); border: 3px solid var(--ink); background: #b9bdc2; }
+.mini-road__sign b { position: absolute; left: 0; bottom: calc(118px * var(--zoom)); padding: .14em .6em .2em; translate: -50%; border: 4px solid var(--ink); border-radius: 8px; background: #2f6fc4; color: #fff; font: max(24px, calc(13px * var(--px)))/1.15 var(--display); white-space: nowrap; }
+
+/* ---------- «Мініпокер» ---------- */
+
+.mini-poker__strip { width: 100%; overflow: hidden; pointer-events: none; }
+.mini-poker__seat { overflow: hidden; pointer-events: none; }
+.mini-poker__seat .mini__doll { position: absolute; left: 0; top: 0; }
+/* Его гора фишек с каждой проигранной раздачей уходит вниз, верхняя фишка остаётся целой. */
+.mini-poker__tower { translate: -50% -100%; border-radius: 0 0 50% 50% / 0 0 8% 8%; overflow: hidden; pointer-events: none; }
+.mini-poker__tower img { position: static; display: block; width: 100%; transform: translateY(calc((1 - var(--left, 1)) * 100%)); transition: transform .5s; }
+.mini-poker__card { translate: -50% -50%; pointer-events: none; }
+.mini-poker__card img { position: static; display: block; width: 100%; }
+.mini-poker__flip { container-type: inline-size; }
+.mini-poker__face { position: relative; display: block; color: var(--ink); fill: currentColor; }
+.mini-poker__face.is-red { color: #c92f1c; }
+.mini-poker__face[hidden] { display: none; }
+.mini-poker__face b { position: absolute; left: 0; right: 0; top: 11%; font: 800 46cqw/1 'Rubik Variable', sans-serif; letter-spacing: -.05em; text-align: center; }
+.mini-poker__face svg { position: absolute; left: 27%; top: 50%; width: 46%; }
+.mini-poker__verdict {
+  z-index: 4; padding: .12em .6em .2em; translate: -50% -50%; border: 4px solid var(--ink); border-radius: 10px; background: #fff8ea; font-size: max(20px, calc(13px * var(--px))); font-weight: 800; line-height: 1.15; white-space: nowrap; pointer-events: none;
+}
+.mini-poker__ladder { display: flex; gap: 6px; margin: 0; padding: 0; translate: -50% 0; list-style: none; font-size: max(17px, calc(11.5px * var(--px))); font-weight: 700; line-height: 1.1; white-space: nowrap; pointer-events: none; }
+.mini-poker__ladder li { padding: .22em .55em .3em; border-radius: 8px; background: rgb(43 28 18 / .55); color: #ecd9b6; }
+.mini-poker__ladder li.is-on { background: #ffd45e; color: var(--ink); box-shadow: 0 0 0 3px var(--ink); }
+.mini-poker__time { height: 16px; translate: -50%; border: 4px solid var(--ink); border-radius: 9px; background: #17402b; overflow: hidden; pointer-events: none; }
+.mini-poker__time i { display: block; height: 100%; background: #ffd45e; transform-origin: 0 50%; }
+.mini-poker__time.is-low i { background: #e5492d; }
+.mini-poker__go { display: grid; align-content: center; justify-items: center; gap: 4px; padding: 0 8px 5px; border: 5px solid var(--ink); border-radius: 20px; background: #ffc34d; box-shadow: 0 7px 0 var(--ink); }
+.mini-poker__go b { font: min(34px, calc(var(--wide) * .145))/1.05 var(--display); white-space: nowrap; }
+.mini-poker__go.is-pass { background: #fff8ea; }
+.mini-poker__go:active:not(:disabled) { translate: 0 5px; box-shadow: 0 2px 0 var(--ink); }
+.mini-poker__go:disabled { filter: saturate(.4) brightness(.86); }
+.mini-poker__go span { display: flex; gap: 7px; }
+.mini-poker__go span img { position: static; width: 27px; }
+.mini-poker__go span img.is-out { opacity: .2; filter: grayscale(1); }
+.mini-poker__words { z-index: 5; }
+.mini-poker__words.is-above { text-align: center; }
+.mini-poker__words.is-loud { background: var(--brick); color: #fff8ea; font: max(27px, calc(17px * var(--px)))/1.12 var(--display); }
+.mini-poker__words.is-loud::after { border-right-color: var(--brick); }
+.mini-poker__words.is-loud.is-above::after { border-color: var(--brick) transparent transparent; }
+.mini-poker__words.is-quiet { padding: .3em .7em .36em; color: #7a5f42; }
+
+/* ---------- «Навігатор» ---------- */
+
+.mini-route__ground { pointer-events: none; }
+.mini-route__ground .is-rut { fill: #a37b4c; stroke: #a37b4c; stroke-width: 9; stroke-linejoin: round; opacity: .55; }
+.mini-route__ground .is-dash { fill: #fff3d6; opacity: .72; }
+.mini-route__ground .is-rope { fill: none; stroke: var(--ink); stroke-width: 7; stroke-linecap: round; }
+.mini-route__car, .mini-route__thing { translate: -50% -100%; transform-origin: 50% 100%; pointer-events: none; }
+:is(.mini-route__car, .mini-route__thing) .mini__pic { position: relative; display: block; width: 100%; }
+.mini-route__shade { position: absolute; left: 2%; right: 2%; bottom: -3%; height: 13%; border-radius: 50%; background: rgb(43 28 18 / .3); }
+.mini-route__car.is-hit .mini__pic { animation: jitter .07s steps(2, jump-none) 8 alternate; }
+.mini-route__loot { position: absolute; inset: 0; }
+.mini-route__washer { position: absolute; width: 34%; }
+.mini-route__washer.is-0 { left: -5%; top: 18%; rotate: -5deg; }
+.mini-route__washer.is-1 { left: 71%; top: 16%; rotate: 6deg; }
+.mini-route__washer.is-2 { left: -1%; top: -11%; rotate: 5deg; }
+.mini-route__washer.is-3 { left: 68%; top: -12%; rotate: -7deg; }
+.mini-route__washer .mini__pic { width: 100%; animation: pop .3s cubic-bezier(.3, 1.6, .5, 1); }
+.mini-route__post { container-type: inline-size; translate: -50% -100%; transform-origin: 50% 100%; pointer-events: none; }
+.mini-route__post .mini__pic { position: static; display: block; width: 100%; }
+.mini-route__post b { position: absolute; left: 7%; right: 7%; top: 5%; height: 47%; display: grid; place-items: center; rotate: -4deg; font: 800 12.5cqw/1.02 'Rubik Variable', sans-serif; text-align: center; text-wrap: balance; }
+.mini-route__fly { z-index: 200; translate: -50% -50%; }
+[data-mini='route'] .mini__shout { z-index: 202; }
+.mini-route__words { z-index: 201; translate: 0 -50%; }
+.mini-route__words::before, .mini-route__words::after { translate: 0 -50%; }
+
+/* ---------- «Боброва гребля» ---------- */
+
+.mini-dam__river { width: 0; height: 0; }
+.mini-dam__river > * { position: absolute; left: 0; top: 0; }
+/* Колода — прикордонний стовп: сверху остриё, под ним полосы, сколько вырастет. */
+.mini-dam__log { box-sizing: border-box; width: 30px; padding-top: 24.500px; border-bottom: 4px solid var(--ink); background: url('../assets/sprites/post_tile.webp') 0 0 / 30px 29px repeat-y content-box; transform-origin: 100% 100%; }
+.mini-dam__log::before { content: ''; position: absolute; left: 0; top: 0; width: 30px; height: 25px; background: url('../assets/sprites/post_tip.webp') 0 0 / 30px auto no-repeat; }
+.mini-dam__sign { width: min-content; padding: .22em .5em .3em; translate: -50%; border: 4px solid var(--ink); border-radius: 8px; background: #fff8ea; font: max(21px, calc(12px * var(--px)))/1.05 var(--display); text-align: center; }
+
+/* ---------- «Єнот летить додому» ---------- */
+
+/* Небо продолжает картинку вверх: стоя она до края экрана не достаёт. */
+[data-mini='raccoon'] .mini__world { background: #8acaec; }
+/* Єнот и шапки — поверх облачков: их надо видеть всегда. */
+[data-mini='raccoon'] .mini__bubble { z-index: 1; max-width: none; white-space: nowrap; }
+.mini.is-tall[data-mini='raccoon'] .mini__bubble:not(.mini-raccoon__cry) { max-width: 300px; white-space: normal; text-align: center; }
+[data-mini='raccoon'] .mini__bubble::before, [data-mini='raccoon'] .mini__bubble::after { left: var(--tail, 50%); }
+.mini-raccoon__waves { height: 30px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 30'%3E%3Cpath d='M10 9q26-9 52 0M112 23q17-6 34 0M196 8q13-5 26 0M250 21q31-10 62 0M348 12q16-6 32 0' fill='none' stroke='%23eaf7fb' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") 0 0 / 400px 30px repeat-x; pointer-events: none; }
+.mini-raccoon__cry.mini__bubble { translate: -78% -100%; }
+.mini-raccoon__cry.mini__bubble.is-under { translate: -78% 0; }
+.mini-raccoon__surf { height: 15px; border-radius: 9px; background: rgb(236 248 250 / .7); box-shadow: 0 0 0 5px rgb(236 248 250 / .25); translate: 0 -50%; pointer-events: none; }
+.mini-raccoon__low, .mini-raccoon__high, .mini-raccoon__tower { width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
+.mini-raccoon__tower { position: absolute; left: 0; top: 0; }
+.mini-raccoon__low > .mini__foam { position: absolute; left: 0; top: 4px; width: 176px; }
+/* Плот сидит в воде: ниже неё его не видно. */
+.mini-raccoon__raft { position: absolute; left: -66px; bottom: 0; width: 132px; height: 40px; overflow: hidden; }
+.mini-raccoon__raft .mini__pic { width: 100%; }
+.mini-raccoon__bear { translate: -50% -100%; transform-origin: 50% 100%; }
+.mini-raccoon__net { position: absolute; left: -64px; bottom: 0; width: 128px; height: calc(var(--long) + 34px); overflow: hidden; }
+.mini-raccoon__net .mini__pic { top: auto; bottom: 0; width: 100%; }
+.mini-raccoon__balloon { top: auto; bottom: calc(var(--long) - 4px); translate: -46%; }
+.mini-raccoon__shade { width: 118px; height: 18px; border-radius: 50%; background: rgb(20 52 74 / .55); translate: -50% -50%; pointer-events: none; }
+.mini-raccoon__drone { translate: -47% -55%; transform-origin: 47% 55%; z-index: 2; }
+.mini-raccoon__drone.is-net { translate: -50% -66%; transform-origin: 50% 0; }
+.mini-raccoon__drone.is-wet { translate: -50% -90%; transform-origin: 50% 100%; }
+.mini-raccoon__hat { translate: -50% -50%; z-index: 2; }
+.mini-raccoon__faller { translate: -50% -50%; }
+.mini-raccoon__faller.is-wet { translate: -50% -80%; }
+.mini-raccoon__jump { animation: leap .62s cubic-bezier(.4, 0, .8, .6) forwards; }
+@keyframes leap { from { transform: translateY(-150px) rotate(-14deg); } 82% { transform: translate(52px, 0) rotate(0); } to { transform: translate(70px, 0) scale(1.08, .86); } }
+.mini-raccoon__sits { animation: perch .42s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+.mini-raccoon__sign { font: 25px/1 var(--display); color: var(--ink); translate: -50% -50%; pointer-events: none; }
+
+/* ---------- «Склади мапу» ---------- */
+
+.mini-jigsaw__map { overflow: hidden; stroke-linejoin: round; pointer-events: none; }
+.mini-jigsaw__rest { fill: rgb(233 203 134 / .5); stroke: #a98f5d; stroke-width: 2.500px; }
+.mini-jigsaw__edge { fill: none; stroke: #7a5f42; stroke-width: 7px; stroke-dasharray: 13 9; }
+/* Внутренних границ не видно: куда какая, решать по форме. */
+.mini-jigsaw__hole { fill: #e9f1f0; stroke: #e9f1f0; stroke-width: 3px; }
+.mini-jigsaw__red { fill: none; stroke: #d4301c; stroke-width: 9px; stroke-linecap: round; opacity: .92; }
+.mini-jigsaw__hand { z-index: 3; translate: -100% -100%; }
+.mini-jigsaw__piece { width: calc(var(--w) * var(--map) * 1px); height: calc(var(--h) * var(--map) * 1px); translate: -50% -50%; cursor: grab; }
+.mini-jigsaw__piece svg { display: block; width: 100%; height: 100%; overflow: visible; stroke: var(--ink); stroke-width: 5px; stroke-linejoin: round; fill: #ffd45e; }
+.mini-jigsaw__piece .is-under { fill: #a8741f; }
+.mini-jigsaw__piece.is-held { z-index: 6; cursor: grabbing; }
+.mini-jigsaw__piece.is-held .is-under { transform: translate(5px, 15px); fill: rgb(43 28 18 / .35); stroke: none; }
+.mini-jigsaw__piece img { position: absolute; left: 50%; top: 40%; width: 38%; height: 40%; object-fit: contain; translate: -50% -50%; pointer-events: none; }
+.mini-jigsaw__piece b {
+  position: absolute; left: 50%; top: 73%; width: max-content; max-width: 104%; padding: .02em .32em .1em; translate: -50% -50%; rotate: -4deg; border-radius: .2em; background: #fff8ea; box-shadow: 0 .1em 0 rgb(43 28 18 / .35);
+  font: 700 calc(18.5px * var(--map))/1 'Rubik Variable', sans-serif; font-style: italic; color: #b2301c; text-align: center; text-wrap: balance; pointer-events: none;
+}
+.mini-jigsaw__name { z-index: 2; translate: -50% -50%; font: 800 calc(15.5px * var(--map))/1 'Rubik Variable', sans-serif; color: var(--ink); white-space: nowrap; -webkit-text-stroke: .3em #ffd45e; paint-order: stroke fill; pointer-events: none; animation: named .15s .16s backwards; }
+@keyframes named { from { opacity: 0; } }
+/* Изолента лежит поверх всех кусков: держит шов, а не один из них. */
+.mini-jigsaw__tape { z-index: 1; width: calc(74px * var(--map)); translate: -50% -50%; pointer-events: none; }
+.mini-jigsaw__tape img { position: static; display: block; width: 100%; animation: pop .3s cubic-bezier(.3, 1.6, .5, 1) .12s backwards; }
+.mini-jigsaw__roll { width: 128px; translate: -50% -50%; }
+.mini-jigsaw__piece.is-extra svg { fill: #f2b6a0; }
+.mini-jigsaw__piece.is-extra b { top: 52%; }
+.mini-jigsaw__piece.is-set { animation: set .3s cubic-bezier(.3, 1.7, .5, 1); }
+@keyframes set { from { scale: 1.12; } }
+
+/* ---------- «Стіна» ---------- */
+
+.mini-wall__pile { width: 0; height: 0; }
+.mini-wall__brick { height: auto; object-fit: fill; }
+.mini-wall__brick.is-laid { animation: laid .2s ease-in; }
+@keyframes laid { 0% { transform: translateY(-190%); } 72% { transform: none; } 84% { transform: scale(1.06, .86); } }
+.mini-wall__arm { z-index: 2; translate: -50% -93%; transform-origin: 50% 0; pointer-events: none; }
+.mini-wall__arm .mini__pic { position: relative; display: block; width: 100%; }
+/* Рукав длиннее картинки: он уходит за верх экрана. */
+.mini-wall__arm i { position: absolute; left: 26.7%; right: 26.9%; bottom: calc(100% - 2px); height: 1400px; background: var(--cloth); }
+.mini-wall__arm.is-suit { --cloth: linear-gradient(90deg, #0a050a 0 2.6%, #2b3852 2.6% 78%, #1d243c 78% 97.6%, #0a050a 97.6%); }
+.mini-wall__arm.is-rich { --cloth: linear-gradient(90deg, #0a050a 0 2.6%, #94203f 2.6% 19%, #cb4461 19% 31%, #b5253f 31% 46%, #9d203c 46% 76%, #6c152e 76% 97.6%, #0a050a 97.6%); }
+.mini-wall__arm.is-mason { --cloth: linear-gradient(90deg, #0a050a 0 2.6%, #fb9340 2.6% 10%, #f28029 10% 80%, #d55a1c 80% 97.6%, #0a050a 97.6%); }
+.mini-wall__arm.is-mason i { left: 27.4%; right: 27.6%; }
+.mini-wall__arm.is-shield { animation: jitter .07s steps(2, jump-none) 4 alternate; }
+.mini-wall__stock .mini__pic { position: static; display: block; width: 100%; }
+.mini-wall__stock .mini-wall__spare { position: absolute; top: auto; bottom: 93%; left: 9%; width: 27%; }
+.mini-wall__stock .mini-wall__spare:nth-child(3) { left: 36.5%; }
+.mini-wall__stock .mini-wall__spare:nth-child(4) { left: 64%; }
+.mini-wall__stock, .mini-wall__board { z-index: 1; translate: 0 -100%; }
+.mini-wall__board .mini__pic { position: static; display: block; width: 100%; }
+.mini-wall__board p { position: absolute; inset: 27.5% 12.2% 27.8% 12.5%; display: grid; place-content: center; margin: 0; font-size: max(18px, calc(12px * var(--px))); font-weight: 700; line-height: 1.15; text-align: center; }
+.mini-wall__board b { font: 1.05em/1.15 var(--display); }
+.mini-wall__words { z-index: 5; }
+
+/* ---------- «Демонтаж» ---------- */
+
+.mini-bridge__span { translate: 0 -100%; transform-origin: 50% 50%; }
+.mini-bridge__span.is-down { animation: sink 1s ease-in forwards; }
+@keyframes sink { 30% { translate: 0 -94%; rotate: 0deg; } 100% { translate: 0 var(--fall); rotate: 11deg; } }
+.mini-bridge__pier { translate: -50% 0; }
+.mini-bridge__sign { padding: .1em .6em .16em; translate: -50% -100%; border: 4px solid var(--ink); border-radius: 9px; background: #fff8ea; font: max(23px, calc(12.5px * var(--px)))/1.15 var(--display); white-space: nowrap; }
+.mini-bridge__sign.is-down { visibility: hidden; }
+.mini-bridge__bird { translate: -50% -50%; }
+.mini-bridge__bird.is-wet { translate: -50% -100%; }
+.mini-bridge__buoy { translate: -50% -100%; }
+.mini-bridge__dot { width: 13px; height: 13px; margin: -6.500px; border: 3px solid var(--ink); border-radius: 50%; background: #fff8ea; }
+/* Стрелка поворачивается, а потом наливается силой. */
+.mini-bridge__arrow { width: 128px; height: 28px; margin-top: -14px; border: solid var(--ink); border-width: 4px 0 4px 4px; border-radius: 9px 0 0 9px; background: #fff8ea; transform-origin: 0 50%; }
+.mini-bridge__arrow::before, .mini-bridge__arrow::after { content: ''; position: absolute; top: 50%; border: solid transparent; translate: 0 -50%; }
+.mini-bridge__arrow::before { left: calc(100% - 1px); border-width: 27px 0 27px 37px; border-left-color: var(--ink); }
+.mini-bridge__arrow::after { left: calc(100% - 1px); border-width: 18px 0 18px 26px; border-left-color: #fff8ea; margin-left: 4px; }
+.mini-bridge__arrow i { display: block; width: calc(var(--pull) * 100%); height: 100%; border-radius: 5px 0 0 5px; background: linear-gradient(90deg, #8d9247, #ffc34d 55%, #d4482d) 0 0 / 124px 100%; }
+.mini-bridge__arrow.is-pull::after { border-left-color: color-mix(in srgb, #d4482d calc((var(--pull) - .82) * 550%), #fff8ea); }
+/* Птица прилетела: вспышка, облако перьев, а дальше они сыплются сами. */
+.mini-bridge__boom { translate: -50% -50%; animation: burst .5s ease-out forwards; }
+@keyframes burst { 0% { transform: scale(.15) rotate(-12deg); } 45% { transform: scale(1.06); opacity: 1; } 70% { opacity: 1; } 100% { transform: scale(1.16) rotate(5deg); opacity: 0; } }
+.mini-bridge__boom.is-wide { animation: spread .75s .16s ease-out backwards; opacity: 0; }
+@keyframes spread { 0% { transform: scale(.55) rotate(-6deg); opacity: 0; } 25% { opacity: 1; } 60% { opacity: 1; } 100% { transform: scale(1.32) rotate(6deg) translateY(4%); opacity: 0; } }
+.mini-bridge__feather { z-index: 3; translate: -50% -50%; }
+.mini-bridge__proud { translate: -50% -100%; transform-origin: 50% 100%; animation: perch .42s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+@keyframes perch { from { transform: translateY(-160%) scale(.8); opacity: 0; } }
+
+/* Телефон боком: места в высоту мало. */
+@media (max-height: 520px) and (min-aspect-ratio: 9/10) {
+  .mini__head { padding: 6px 10px 0; }
+  .mini__name { font-size: 14px; }
+  .mini__score { font-size: 15px; }
+  .mini__tries { font-size: 13px; }
+  .mini__tries i { width: 12px; height: 12px; border-width: 2px; }
+  .mini__hint { bottom: calc(5px + var(--safe-b)); font-size: 13px; }
+  .mini__card { width: min(620px, calc(100% - 20px)); padding: 12px 20px 16px; border-width: 4px; border-radius: 20px; }
+  .mini__icon { float: left; height: 116px; max-width: 24%; margin: 0 16px 0 0; }
+  .mini__card h2 { margin-bottom: 4px; font-size: 24px; }
+  .mini__card .mini__how { font-size: 15.5px; }
+  .mini__card .mini__rule { margin-top: 6px; font-size: 13.5px; }
+  .mini__card .mini__joke { font-size: 18px; }
+  .mini__card .curtain__go { display: inline-block; margin: 10px 6px 0; padding-block: .5em .56em; font-size: 17px; }
+  .mini__row { display: inline-flex; margin-top: 0; }
+  .mini__row .milestone__minor { font-size: 14px; }
+  .mini__fire { height: 52px; margin-bottom: 0; scale: .62; }
+  .mini__sum { display: inline-block; margin: 0 0 4px; font-size: 21px; }
+}
+/* Совсем узкий. */
+@media (max-width: 340px) {
+  .mini.is-tall .mini__name { font-size: 12.5px; }
+  .mini.is-tall .mini__tries { font-size: 12px; }
+  .mini.is-tall .mini__tries i { width: 11px; height: 11px; border-width: 2px; }
+  .mini.is-tall .mini__score { font-size: 14px; }
+  .mini__hint { font-size: 13px; }
+  .mini__card { padding: 12px 14px 16px; }
+  .mini__icon { height: 66px; }
+  .mini__card h2 { font-size: 22px; }
+  .mini__card .mini__how { font-size: 15.5px; }
+  .mini__card .curtain__go { margin-top: 12px; font-size: 17px; }
+}
+[data-calm] :is(.mini__fire i, .mini-road__steam i, .is-angry .mini__pic, .mini-lady .is-on) { animation: none; }
+/* Без движения слово и брызги просто постоят: иначе они исчезают раньше, чем их увидишь. */
+[data-calm] .mini__shout { transform: translate(-50%, -54%); animation: hold 1s !important; }
+[data-calm] :is(.mini__splash, .mini-bridge__boom) { animation: hold .8s !important; }
+[data-calm] .mini-bridge__boom.is-wide { display: none; }
+[data-calm] .mini-bridge__proud { animation: none; }
+[data-calm] :is(.mini-jigsaw__piece, .mini-wall__brick) { animation: none; }
+@keyframes hold { 0%, 88% { opacity: 1; } 100% { opacity: 0; } }

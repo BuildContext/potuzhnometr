@@ -1,11 +1,11 @@
-// Записанные реплики героев: assets/voice/<id сцены>_intro.m4a звучит, когда герой выходит к игроку,
+// Записанные реплики героев: assets/voice/<кто>_intro.m4a звучит, когда герой выходит к игроку,
 // _1, _2, _3… — по очереди на попапах с бонусом. Слова к ним в texts.ts, готовит записи tools/voice.sh.
+// <кто> — id сцены, а у партнёров у каждого своё имя: voiceOf в art.ts.
 // Нет _intro — герой здоровается любой из своих реплик, каждый раз другой.
 // _talk_1, _talk_2… — куски, которые герой говорит на клики вместо бубнежа, под любую фразу.
 // _map_1, _map_2… — что он говорит у карты. border_… — навигатор, а border_crimea — диктор вокзала: слова на карточках.
 // Нет записи — герой бубнит, как раньше (sound.ts). Качаются в фоне по одной и только когда игра уже
 // показалась: сначала все у текущего героя, потом заставка следующего. Без звука не качается ничего.
-import { SCENES } from '../data/scenes.ts';
 import { pick, shown } from './dom.ts';
 import { duck, lyrics } from './music.ts';
 import { duckEffects, hushMumble, isMuted, RATE, voiceOut } from './sound.ts';
@@ -50,30 +50,29 @@ let talkAt = 0;
 let greeted = '';
 
 /** Что герой говорит на своей сцене. Слова у карты и куски на клики сюда не входят. */
-const linesOf = (scene: number) => [...clips.keys()].filter((name) => name.startsWith(`${SCENES[scene]!.id}_`) && !/_(talk|map)_/.test(name)).sort();
-const onMap = (scene: number) => [...clips.keys()].filter((name) => name.startsWith(`${SCENES[scene]!.id}_map_`)).sort();
+const linesOf = (who: string) => [...clips.keys()].filter((name) => name.startsWith(`${who}_`) && !/_(talk|map)_/.test(name)).sort();
+const onMap = (who: string) => [...clips.keys()].filter((name) => name.startsWith(`${who}_map_`)).sort();
 
 /** Чем герой может поздороваться: заставкой, а если её нет — любой репликой. skip — та, что ждёт на ближайшем
  *  попапе: слышать её два раза подряд незачем. */
-function greetings(scene: number, skip: number): string[] {
-  const { id } = SCENES[scene]!;
-  if (clips.has(`${id}_intro`)) return [`${id}_intro`];
-  const own = linesOf(scene);
-  const rest = own.filter((name) => name !== `${id}_${skip}` && name !== greeted);
+function greetings(who: string, skip: number): string[] {
+  if (clips.has(`${who}_intro`)) return [`${who}_intro`];
+  const own = linesOf(who);
+  const rest = own.filter((name) => name !== `${who}_${skip}` && name !== greeted);
   return rest.length ? rest : own;
 }
 
-export const canGreet = (scene: number) => !isMuted() && greetings(scene, 0).length > 0;
+export const canGreet = (who: string) => !isMuted() && greetings(who, 0).length > 0;
 
 /** Герой здоровается. Возвращает, что звучит: 'intro' или номер реплики. null — записей нет или звук выключен. */
-export function greet(scene: number, skip: number, mouth: Mouth): 'intro' | number | null {
-  const names = greetings(scene, skip);
+export function greet(who: string, skip: number, mouth: Mouth): 'intro' | number | null {
+  const names = greetings(who, skip);
   // Сначала из скачанных: остальные могут и не успеть.
   const ready = names.filter((name) => clips.get(name)!.sound);
   const name = names.length ? pick(ready.length ? ready : names) : '';
   const part = name.split('_').at(-1)!;
   const said = part === 'intro' ? part : Number(part);
-  if (!said || !sayLine(scene, said, mouth)) return null;
+  if (!said || !sayLine(who, said, mouth)) return null;
   greeted = name;
   return said;
 }
@@ -82,7 +81,7 @@ export function greet(scene: number, skip: number, mouth: Mouth): 'intro' | numb
 export const noMouth: Mouth = () => {};
 
 /** Герой говорит запись, прежняя обрывается. false — записи нет или звук выключен. */
-export const sayLine = (scene: number, part: 'intro' | number, mouth: Mouth): boolean => recite(`${SCENES[scene]!.id}_${part}`, mouth);
+export const sayLine = (who: string, part: 'intro' | number, mouth: Mouth): boolean => recite(`${who}_${part}`, mouth);
 
 /** То же, но запись по имени файла. */
 export function recite(name: string, mouth: Mouth): boolean {
@@ -96,8 +95,8 @@ export function recite(name: string, mouth: Mouth): boolean {
 
 /** Герой говорит на клик следующий кусок, вразнобой и без повторов в круге. Пока отдыхает — молчит.
  *  false — кусков нет, они не скачались или звук выключен: пусть бубнит. */
-export function chatter(scene: number, mouth: Mouth): boolean {
-  const own = [...clips.values()].filter((c) => c.sound && c.name.startsWith(`${SCENES[scene]!.id}_talk_`));
+export function chatter(who: string, mouth: Mouth): boolean {
+  const own = [...clips.values()].filter((c) => c.sound && c.name.startsWith(`${who}_talk_`));
   if (!own.length || isMuted() || !voiceOut()) return false;
   if (performance.now() < talkAt) return true;
   if (!own.includes(bag.at(-1)!)) {
@@ -190,20 +189,20 @@ function lipsOf(sound: AudioBuffer): boolean[] {
 }
 
 /** Одно приветствие из возможных. */
-const hello = (scene: number, skip: number) => (SCENES[scene] ? greetings(scene, skip).sort(() => Math.random() - 0.5).slice(0, 1) : []);
+const hello = (who: string, skip: number) => greetings(who, skip).sort(() => Math.random() - 0.5).slice(0, 1);
 
-/** Герой на сцене сменился: его записи — первыми в очереди, за ними приветствие следующего. */
-export function cast(scene: number, skip: number): void {
+/** Герой на сцене сменился: его записи — первыми в очереди, за ними приветствие того, кто выйдет следующим. */
+export function cast(who: string, skip: number, next: string): void {
   cut();
-  const talk = [...clips.keys()].filter((name) => name.startsWith(`${SCENES[scene]!.id}_talk_`)).sort();
-  queue = [...hello(scene, skip), ...linesOf(scene), ...talk, ...hello(scene + 1, 1)];
+  const talk = [...clips.keys()].filter((name) => name.startsWith(`${who}_talk_`)).sort();
+  queue = [...hello(who, skip), ...linesOf(who), ...talk, ...hello(next, 1)];
   void fetchNext();
 }
 
 /** У карты: сначала навигатор и нынешний гость, потом тот, кто выйдет за ним, потом слова с карточек. */
-export function castGuest(map: number, guest: number, next: number): void {
+export function castGuest(map: string, guest: string, next: string): void {
   cut();
-  queue = [`${SCENES[map]!.id}_intro`, ...onMap(guest), ...hello(guest, 0), ...linesOf(map), ...onMap(next), ...hello(next, 0)];
+  queue = [`${map}_intro`, ...onMap(guest), ...hello(guest, 0), ...linesOf(map), ...onMap(next), ...hello(next, 0)];
   void fetchNext();
 }
 
