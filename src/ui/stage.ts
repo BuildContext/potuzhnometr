@@ -4,10 +4,12 @@ import { PODIUM_LORE, type LoreId } from '../data/lore.ts';
 import { safeOf } from '../data/safe.ts';
 import { SCENES } from '../data/scenes.ts';
 import { CARDBOARD } from '../data/texts.ts';
+import { CAT_FROM } from '../game/actions.ts';
 import { isMap, wearStage } from '../game/economy.ts';
 import { sceneAt, type GameState } from '../game/state.ts';
 import { Arrow } from './arrow.ts';
 import { art, heroOf, lookOf } from './art.ts';
+import { CAT_ARTS } from './bonus.ts';
 import { Decor, type Shown } from './decor.ts';
 import { calm, h, replay, unbroken } from './dom.ts';
 import { Gauge } from './gauge.ts';
@@ -180,12 +182,13 @@ export class Stage {
   /** Что понадобится дальше, качается в фоне: сначала для этой сцены, потом следующая, потом все, к кому можно вернуться. */
   stock(state: GameState): void {
     const { view } = state;
-    const { hero, looks = [] } = SCENES[view]!;
+    const { hero, looks = [], cast = [] } = SCENES[view]!;
     const next = SCENES[view + 1];
-    const names = [...artsOf(view), ...looks.flatMap((look) => partsOf(hero, look))];
+    const names = [...artsOf(view), ...looks.flatMap((look) => partsOf(hero, look)), ...cast.flatMap((one) => partsOf(one.hero))];
     if (next) names.push(...partsOf(next.hero), ...backdrop(view + 1), ...artsOf(view + 1, 0), next.flies, ...(isMap(view + 1) ? MAP_ARTS : []));
     // Картонка на приборе и значок «піймав» пригодятся у любого героя.
     names.push('cardboard', 'fly_jar');
+    if (view + 1 >= CAT_FROM) names.push(...Object.values(CAT_ARTS));
     if (!saving()) {
       const others = state.scenes.map((_, i) => i).filter((i) => i !== view).reverse();
       // К карте выходят все по очереди, и двое тоже: там за двоих говорит первый.

@@ -5,8 +5,8 @@ import type { RowDef } from '../data/scenes.ts';
 import { addCase, repealLaw, tickCases } from './cases.ts';
 import { earn } from './earn.ts';
 import {
-  autoIncome, bonusSize, boost, canBuy, canOpenNext, canTakeStep, clickForce, critChance, force, goalCost, hidnistRate,
-  makers, nextNeed, nezlamnistRate, pendingBonuses, price, sourceOf, totalAuto, unit, wearStage, worn,
+  autoIncome, bonusSize, boost, canBuy, canOpenNext, canTakeStep, clickForce, critChance, force, goalCost, hidnistRate, isMap,
+  makers, nextNeed, nezlamnistRate, pendingBonuses, pointsOpen, price, sourceOf, totalAuto, unit, wearStage, worn, type Points,
 } from './economy.ts';
 import {
   lastScene, level, newScene, sceneAt, sceneDef, type BonusId, type GameState,
@@ -15,8 +15,8 @@ import {
 export type Random = () => number;
 
 /** Обычный доход, клики и автофарм: попадает и в счёт последней минуты. */
-function income(state: GameState, amount: number): void {
-  earn(state, amount);
+function income(state: GameState, amount: number, shown = amount): void {
+  earn(state, amount, shown);
   state.minute += amount;
 }
 
@@ -40,10 +40,12 @@ export function click(state: GameState, random: Random): { gain: number; crit: b
 }
 
 /** Прошло dt секунд при открытой игре. choosing: открыт попап бонуса. Автофарм идёт и под ним,
- *  а «клики ×3» ждут: кликать в это время нельзя. */
-export function tick(state: GameState, dt: number, choosing = false): void {
+ *  а «клики ×3» ждут: кликать в это время нельзя. own: новый герой только вышел, стрелку двигает он сам. */
+export function tick(state: GameState, dt: number, choosing = false, own = false): void {
   state.minute *= Math.exp(-dt / B.BONUS_TRANCHE_SECONDS);
-  income(state, totalAuto(state) * dt);
+  const i = lastScene(state);
+  const all = totalAuto(state);
+  income(state, all * dt, (own ? autoIncome(state, i) * unit(i) : all) * dt);
   state.stats.seconds += dt;
   state.nezlamnist += nezlamnistRate(state) * dt;
   feedHidnist(state, dt);
@@ -129,6 +131,8 @@ export function buyMany(state: GameState, index: number, row: RowDef, times: num
 /** Первая группа — сила самого героя, вторая — очки, деньги и всё, что на время. */
 const STRONGER: BonusId[] = ['more', 'quote', 'record'];
 const OTHER: BonusId[] = ['nezlamnist', 'hidnist', 'tranche', 'rush', 'sale'];
+/** Кот ходит с того героя, у которого появились первые очки: раньше скидывать со стола почти нечего. */
+export const CAT_FROM = sourceOf('nezlamnist');
 
 /** Есть ли от бонуса толк прямо сейчас. */
 function useful(state: GameState, index: number, id: BonusId): boolean {
@@ -153,23 +157,75 @@ export function makeOffer(state: GameState, index: number, random: Random): bool
   const take = (pool: BonusId[]) => pool.splice(Math.floor(random() * pool.length), 1)[0]!;
   const stronger = STRONGER.filter((id) => useful(state, index, id));
   const other = OTHER.filter((id) => useful(state, index, id));
+  // Мест в окне три. Кот попадается в rare раз реже, чем в среднем любая из остальных карточек.
+  const cat = index < CAT_FROM ? 0 : 3 / (B.CAT.rare * (stronger.length + other.length) + 1);
   const options = [take(stronger), take(other)];
-  if (state.offersTaken >= B.SMALL_OFFERS) options.push(take([...stronger, ...other]));
+  if (state.offersTaken >= B.SMALL_OFFERS) options.push(random() < cat ? 'cat' : take([...stronger, ...other]));
   options.sort(() => random() - 0.5);
 
   scene.offer = { options, tranche: state.minute * bonusSize(B.BONUS_TRANCHE_SHARE, index) };
   return true;
 }
 
-/** Игрок выбрал бонус: он применяется, шкала сдвигается, прибор стареет. */
-export function takeBonus(state: GameState, index: number, id: BonusId): boolean {
+/** Что бывает у кота. Четыре вида выпадают поровну, а какие именно очки, решается потом. */
+export type LootKind = 'click' | 'auto' | Points | 'power';
+const LOOT: LootKind[][] = [['click'], ['auto'], ['nezlamnist', 'hidnist'], ['power']];
+/** Что кот принёс или скинул. size — сколько на самом деле: уровней строки, очков или единиц сцены. */
+export interface Loot { good: boolean; kind: LootKind; size: number }
+
+/** Может ли кот это принести, а если не good, то есть ли что скидывать. */
+function handy(state: GameState, index: number, kind: LootKind, good: boolean): boolean {
+  switch (kind) {
+    case 'click': case 'auto': return good || level(sceneAt(state, index), kind) > 0;
+    // Последняя минута бывает пустой: только что вернулись в игру.
+    case 'power': return state.minute >= unit(index) && (good || state.balance >= unit(index));
+    default: return pointsOpen(state, kind) && index >= sourceOf(kind) && nextNeed(state, kind) > 0 && (good || state[kind] >= 1);
+  }
+}
+
+/** Мешок открыт. Сначала решается, удача ли это, потом что именно и сколько. Терять нечего — кот что-нибудь приносит. */
+function openBag(state: GameState, index: number, random: Random): Loot {
+  const pick = <V>(list: readonly V[]) => list[Math.floor(random() * list.length)]!;
+  const inBag = (good: boolean) => LOOT.map((kinds) => kinds.filter((kind) => handy(state, index, kind, good))).filter(({ length }) => length);
+  const losses = random() < B.CAT.good ? [] : inBag(false);
+  const good = !losses.length;
+  const kind = pick(pick(good ? inBag(true) : losses));
+  let luck = random();
+  const { levels, points, minutes } = B.CAT.sizes.find(({ chance }) => (luck -= chance) < 0) ?? B.CAT.sizes[0];
+  switch (kind) {
+    case 'click': case 'auto': {
+      const scene = sceneAt(state, index);
+      const had = level(scene, kind);
+      const size = good ? levels : Math.min(levels, had);
+      scene.levels[kind] = had + (good ? size : -size);
+      if (!scene.seen.includes(kind)) scene.seen.push(kind);
+      return { good, kind, size };
+    }
+    case 'power': {
+      const amount = good ? state.minute * minutes : Math.min(state.minute * minutes, state.balance);
+      if (good) earn(state, amount); else state.balance -= amount;
+      return { good, kind, size: amount / unit(index) };
+    }
+    default: {
+      const size = good ? points : Math.min(points, state[kind]);
+      state[kind] += good ? size : -size;
+      return { good, kind, size };
+    }
+  }
+}
+
+/** Игрок выбрал бонус: он применяется, шкала сдвигается, прибор стареет. null — такого не предлагали.
+ *  loot — что сделал кот, если выбрали его. */
+export function takeBonus(state: GameState, index: number, id: BonusId, random: Random): { loot: Loot | null } | null {
   const scene = sceneAt(state, index);
   const { offer } = scene;
-  if (!offer?.options.includes(id)) return false;
+  if (!offer?.options.includes(id)) return null;
   scene.offer = null;
   scene.shifts++;
   state.offersTaken++;
+  let loot: Loot | null = null;
   switch (id) {
+    case 'cat': loot = openBag(state, index, random); break;
     case 'more': case 'quote': case 'nezlamnist': case 'hidnist': scene[id]++; break;
     case 'record': scene.record++; state.hidnist *= 1 - B.BONUS_RECORD_COST; break;
     case 'rush': scene.rush += bonusSize(B.BONUS_RUSH_SECONDS, index); break;
@@ -177,7 +233,7 @@ export function takeBonus(state: GameState, index: number, id: BonusId): boolean
     case 'tranche': earn(state, offer.tranche); break;
   }
   age(state, index);
-  return true;
+  return { loot };
 }
 
 /** Каждый сдвиг шкалы бьёт по прибору. С новой стадией ремонт дорожает. */
@@ -233,9 +289,10 @@ export function openingSummary(state: GameState) {
   };
 }
 
-/** «Відкрити …»: забирает весь баланс, новый герой начинает с нуля. */
-export function openNext(state: GameState): boolean {
-  if (!canOpenNext(state)) return false;
+/** «Відкрити …»: забирает весь баланс, новый герой начинает с нуля. sure — миниигра уже пройдена: пока в неё играли,
+ *  гідність могла подтаять, но обещанное не отнимаем. */
+export function openNext(state: GameState, sure = false): boolean {
+  if (sure ? isMap(lastScene(state)) : !canOpenNext(state)) return false;
   state.balance = 0;
   state.scenes.push(newScene());
   state.view = lastScene(state);
@@ -245,14 +302,14 @@ export function openNext(state: GameState): boolean {
 }
 
 /** Шаг области на карте. В отличие от новой сцены, платит и очками, а сдача остаётся.
- *  Возвращает, какой шаг сделан. После последнего область дома. */
-export function takeStep(state: GameState): B.StepId | null {
-  if (!canTakeStep(state)) return null;
-  const cost = goalCost(state)!;
+ *  Возвращает, какой шаг сделан. После последнего область дома. sure — как у openNext: счёт за беседку мог прийти посреди миниигры. */
+export function takeStep(state: GameState, sure = false): B.StepId | null {
+  const cost = goalCost(state);
+  if (!cost || !isMap(lastScene(state)) || !(sure || canTakeStep(state))) return null;
   const { id } = B.STEPS[state.step]!;
-  state.balance -= cost.price * unit(lastScene(state));
-  state.nezlamnist -= cost.nezlamnist ?? 0;
-  state.hidnist -= cost.hidnist ?? 0;
+  state.balance = Math.max(0, state.balance - cost.price * unit(lastScene(state)));
+  state.nezlamnist = Math.max(0, state.nezlamnist - (cost.nezlamnist ?? 0));
+  state.hidnist = Math.max(0, state.hidnist - (cost.hidnist ?? 0));
   state.step++;
   if (state.step === B.STEPS.length) { state.step = 0; state.regions++; }
   if (!goalCost(state)) state.stats.finishedAt = state.stats.seconds;

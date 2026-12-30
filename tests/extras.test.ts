@@ -10,12 +10,12 @@ import { CASH, gapOf, SAFE, SAFE_BITS, safeOf, SEALS } from '../src/data/safe.ts
 import { SCENES, type RowKind } from '../src/data/scenes.ts';
 import { CATCH_TEXTS, ENDING_TEXTS, FIELD_TEXTS, inSeason, isPromise, MEDAL_TEXTS, SCENE_TEXTS, SEASONS, STEP_TEXTS, T } from '../src/data/texts.ts';
 import { WORDS } from '../src/data/words.ts';
-import { buy, catchIt, click, offline, openingSummary, openNext, takeStep, tick } from '../src/game/actions.ts';
+import { buy, catchIt, click, offline, openingSummary, openNext, tick } from '../src/game/actions.ts';
 import { callMontage, giveToNabu, passLaw } from '../src/game/cases.ts';
-import { autoIncome, autoRate, force, guestOf, isMap, maxLevel, nextNeed, unit } from '../src/game/economy.ts';
+import { autoIncome, autoRate, force, guestOf, isMap, maxLevel, unit } from '../src/game/economy.ts';
 import { ENDINGS, endingOf, lastSeason, markEnding, newSeason } from '../src/game/endings.ts';
 import { startEvent, tickEvents } from '../src/game/events.ts';
-import { clearField, heatAt, isDone, newField, sniff, type Field, type Find } from '../src/game/field.ts';
+import { clearField, foundAll, heatAt, isDone, newField, sniff, type Field, type Find } from '../src/game/field.ts';
 import { MEDALS, newMedals } from '../src/game/medals.ts';
 import { deserialize, serialize } from '../src/game/save.ts';
 import { newGame, type GameState } from '../src/game/state.ts';
@@ -68,46 +68,35 @@ test('поле: подсказка зависит от ближайшей нен
   assert.deepEqual([1, 6, 12].map((at) => heatAt(field, at)), ['cold', 'cold', 'warm']);
 });
 
-test('поле: проиграть нельзя, а награда зависит от того, сколько нашёл сам', () => {
-  for (const mine of [0, 1, B.FIELD.mines]) {
-    const s = upTo(D);
-    s.minute = 9000;
-    pay(s);
-    takeStep(s);
-    const before = { balance: s.balance, earned: s.scenes[D]!.earned, nezlamnist: s.nezlamnist };
+test('поле: пройдено, когда игрок нашёл все мины сам, а каждый прошлый пожар добавляет нюх', () => {
+  for (const ease of [0, 1, 3]) assert.equal(newField(seeded(5), ease).tries, B.FIELD.tries + ease);
+  for (const known of [0, 1, B.FIELD.mines]) {
     const field = newField(seeded(3));
     const mines = field.cells.flatMap(({ find }, i) => (find === 'mine' ? [i] : []));
     const empty = field.cells.flatMap(({ find }, i) => (find === null ? [i] : []));
-    mines.slice(0, mine).forEach((at) => sniff(field, at));
+    mines.slice(0, known).forEach((at) => sniff(field, at));
     for (const at of empty) if (!isDone(field)) sniff(field, at);
     assert.ok(isDone(field));
-    const { money, points } = clearField(s, field);
-    const share = mine / B.FIELD.mines;
-    close(money, 9000 * B.FIELD.minutes * share);
-    assert.equal(points, Math.round(nextNeed(upTo(D), 'nezlamnist') * B.FIELD.reward * share));
-    close(s.balance, before.balance + money);
-    close(s.nezlamnist, before.nezlamnist + points);
-    assert.equal(s.stats.fields, share === 1 ? 1 : 0);
+    assert.equal(foundAll(field), known === B.FIELD.mines);
   }
-  const lazy = upTo(D);
-  lazy.minute = 9000;
-  assert.deepEqual(clearField(lazy, null), { money: 0, points: 0 }, 'всё сделал Патрон — награды нет, но и беды нет');
 });
 
-test('поле: все мины нашёл сам — минуту доход втрое больше, и клик, и автофарм', () => {
-  const finds = Array.from({ length: B.FIELD.mines }, (_, i) => i);
-  const field = fieldWith(Object.fromEntries(finds.map((at) => [at, 'mine' as const])));
+test('поле: медаль — только с первой попытки', () => {
+  const s = upTo(D);
+  const medal = () => newMedals(s).some(({ id }) => id === 'sapper');
+  clearField(s, false);
+  assert.deepEqual([s.stats.fields, medal()], [0, false]);
+  clearField(s);
+  assert.deepEqual([s.stats.fields, medal()], [1, true]);
+});
+
+test('поле: пройдено — минуту доход втрое больше, и клик, и автофарм', () => {
   const s = upTo(D);
   s.scenes[D]!.levels = { click: 4, auto: 5 };
   const income = () => [click(s, () => 1).gain, autoIncome(s, D), autoIncome(s, A)];
   const usual = income();
-  // Одной не хватило, не сыграл вовсе — обычная награда, и всё.
-  for (const at of finds) {
-    clearField(s, at ? field : null);
-    assert.equal(s.timers.sapper, 0, `найдено ${at}`);
-    assert.equal(sniff(field, at), 'mine');
-  }
-  clearField(s, field);
+  assert.equal(s.timers.sapper, 0);
+  clearField(s);
   assert.equal(s.timers.sapper, B.FIELD.seconds);
   assert.equal(B.FIELD.seconds, 60, 'слова на поле обещают хвилину');
   income().forEach((now, i) => close(now, usual[i]! * B.FIELD.mult));
@@ -115,12 +104,12 @@ test('поле: все мины нашёл сам — минуту доход в
   // Второе поле подряд минуту начинает заново, а не складывает. Под открытым окном она идёт: это игра решила прерваться, а не игрок.
   tickEvents(s, 20, true, Math.random);
   assert.equal(s.timers.sapper, B.FIELD.seconds - 20);
-  clearField(s, field);
+  clearField(s);
   assert.equal(s.timers.sapper, B.FIELD.seconds);
   tickEvents(s, B.FIELD.seconds, true, Math.random);
   assert.equal(s.timers.sapper, 0);
   income().forEach((now, i) => close(now, usual[i]!));
-  clearField(s, field);
+  clearField(s);
   offline(s, 3600);
   assert.equal(s.timers.sapper, 0, 'пока игра закрыта, минута проходит');
 });
@@ -128,7 +117,7 @@ test('поле: все мины нашёл сам — минуту доход в
 test('поле: у каждой находки и подсказки есть слова', () => {
   for (const key of ['mine', 'bone', 'boot', 'can', 'hot', 'warm', 'cold'] as const) assert.ok(FIELD_TEXTS.said[key].length && FIELD_TEXTS.said[key].every(Boolean), key);
   assert.ok(FIELD_TEXTS.all && FIELD_TEXTS.rest && FIELD_TEXTS.heat.hot && FIELD_TEXTS.heat.warm && FIELD_TEXTS.heat.cold);
-  for (const { id } of B.STEPS) assert.ok(STEP_TEXTS[id].ready && STEP_TEXTS[id].name({ title: '', what: 'х', to: 'на х', said: '' }));
+  for (const step of Object.values(STEP_TEXTS)) assert.ok(step.ready && step.name({ title: '', to: 'на х', said: '' }));
 });
 
 /* ---------- подарки с крыльями ---------- */
@@ -335,8 +324,8 @@ test('у каждой картинки игры есть файл или рис�
   const names = [
     ...ALL.flatMap((i) => [...artsOf(i), SCENES[i]!.background, SCENES[i]!.flies, ...SCENES[i]!.rows.map(({ icon }) => icon)]),
     ...Object.keys(PODIUMS), ...Object.keys(SAFE), ...Object.keys(SAFE_BITS),
-    ...MEDALS.map(({ icon }) => icon), 'medal', 'seal', 'cafe_table', 'gauge_stand', 'boom', 'map_face', 'map_light', 'cardboard', 'bg_field',
-    ...['mound', 'hole', 'found', 'bone', 'boot', 'can', 'sign'].map((name) => `mine_${name}`),
+    ...MEDALS.map(({ icon }) => icon), 'medal', 'seal', 'cat_bag', 'cat_4', 'cat_out', 'cafe_table', 'gauge_stand', 'boom', 'map_face', 'map_light', 'cardboard', 'bg_field',
+    ...['mound', 'hole', 'found', 'bone', 'boot', 'can'].map((name) => `mine_${name}`),
     ...B.REGIONS.map(({ id }) => `emblem_${id}`), ...ENDINGS.map((id) => `final_${id}`),
     ...['news', 'blackout', 'shashlyk', 'beaver', 'candle'].map((name) => `event_${name}`),
     ...[...Object.keys(B.FOLDERS), ...B.PETTY_IDS].map((name) => `case_${name}`),

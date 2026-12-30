@@ -24,7 +24,7 @@ const fan = (step: number): Word[] => [
 const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт'].map((day, i): Word => [day, 25 + i * 12.45, 79.9, 3.7]);
 const bank = (size: number, y: number, step: number): Word[] => [['Вас турбує', 50, y, size], ['безпека банку', 50, y + step, size]];
 const paper = (x: number, y: (at: number) => number, k: number): Word[] => [
-  ['Указ', x, y(14.5), 15 * k], ['Парад', x, y(27.5), 14.5 * k], ['в росії', x, y(38), 12.5 * k], ['дозволити', x, y(48), 11.6 * k],
+  ['Указ', x, y(14.5), 15 * k], ['Парад', x, y(27.5), 14.5 * k], ['в москві', x, y(38), 11.8 * k], ['дозволити', x, y(48), 11.6 * k],
 ];
 /** Наклейка на воротах: сколько відкату. ratio — ширина картинки к высоте: строки отступают в процентах высоты. */
 const share = (x: number, y: number, k: number, ratio: number, much: string): Word[] => [['від', x, y - 3.4 * k * ratio, 4.6 * k, 'cream'], [much, x, y + 2.6 * k * ratio, 7.4 * k, 'cream']];

@@ -1,14 +1,18 @@
 // Карта: море, все области, а над теми, что вернули, — знак области и флажок. Над следующей видно, на каком она шаге:
-// мины, столб без света, столб со светом. Контуры — src/data/map.ts.
-import { REGIONS } from '../data/balance.ts';
+// знак миниигры, столб без света, столб со светом. Контуры — src/data/map.ts.
+import { REGIONS, type MiniId } from '../data/balance.ts';
 import { MAP_BOX, MAP_REGIONS, MAP_REST } from '../data/map.ts';
 import { art } from './art.ts';
 import { svg } from './dom.ts';
 
 const [W, H] = MAP_BOX;
 
-/** Картинки карты: знаки областей, мины и столб со светом. */
-export const MAP_ARTS = [...REGIONS.map(({ id }) => `emblem_${id}`), 'mine_sign', 'map_light', 'satnav', 'horn'];
+/** Что стоит над областью, пока её миниигра не пройдена. */
+const SIGNS: Partial<Record<MiniId, string>> = { route: 'tow_tractor', dam: 'beaver_salute', raccoon: 'drone_glad', jigsaw: 'map_puzzle', wall: 'brick_pallet', bridge: 'flamingo_buoy' };
+const signOf = (mini: MiniId) => SIGNS[mini]!;
+
+/** Картинки карты: знаки областей и миниигр, столб со светом. */
+export const MAP_ARTS = [...REGIONS.map(({ id }) => `emblem_${id}`), ...new Set(REGIONS.map(({ mini }) => signOf(mini))), 'map_light', 'satnav', 'horn'];
 
 /** Карта спрятана почти всю игру, поэтому картинка в ней качается, только когда её пора показать. */
 function wake(el: Element): void {
@@ -21,7 +25,7 @@ function wake(el: Element): void {
 export class MapView {
   readonly el: SVGSVGElement;
   private regions: Element[];
-  private marks: { mines: Element; light: Element };
+  private marks: { mini: Element; light: Element };
   private shown = '';
 
   constructor() {
@@ -32,13 +36,13 @@ export class MapView {
       ${REGIONS.map(({ id }) => `<path class="map__region" d="${MAP_REGIONS[id].path}"/>`).join('')}
       ${REGIONS.map(({ id }) => `<g transform="translate(${MAP_REGIONS[id].at.join(' ')})">
         <image class="map__emblem" data-art="emblem_${id}" x="-34" y="-34" width="68" height="68"/><g class="map__flag" transform="translate(20 -22)">${flag}</g></g>`).join('')}
-      <image class="map__mark" data-mark="mines" data-art="mine_sign" x="-26" y="-58" width="52" height="78"/>
+      <image class="map__mark" data-mark="mini" x="-40" y="-66" width="80" height="86"/>
       <image class="map__mark" data-mark="light" data-art="map_light" x="-38" y="-74" width="76" height="96"/>
     </svg>`);
     const all = (name: string) => [...this.el.querySelectorAll(`.map__${name}`)];
     this.regions = [...all('region'), ...all('emblem'), ...all('flag')];
     const mark = (name: string) => this.el.querySelector(`[data-mark=${name}]`)!;
-    this.marks = { mines: mark('mines'), light: mark('light') };
+    this.marks = { mini: mark('mini'), light: mark('light') };
   }
 
   /** count — сколько областей уже наши, step — сколько шагов сделано в следующей. Она мигает. */
@@ -54,8 +58,9 @@ export class MapView {
     });
     const next = REGIONS[count];
     for (const el of Object.values(this.marks)) if (next) el.setAttribute('transform', `translate(${MAP_REGIONS[next.id].at.join(' ')})`);
-    if (next) wake(step ? this.marks.light : this.marks.mines);
-    this.marks.mines.classList.toggle('is-on', !!next && step === 0);
+    if (next && step) wake(this.marks.light);
+    else if (next) this.marks.mini.setAttribute('href', art(signOf(next.mini)));
+    this.marks.mini.classList.toggle('is-on', !!next && step === 0);
     this.marks.light.classList.toggle('is-on', !!next && step > 0);
     this.marks.light.classList.toggle('is-lit', step > 1);
   }

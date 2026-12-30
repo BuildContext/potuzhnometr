@@ -10,6 +10,9 @@ import { play } from './sound.ts';
 /** Больше этого баланс — просто «купа». */
 const HEAP = 1e15;
 
+/** Заголовок из index.html: его в первом круге показывает и вкладка, и Google. Дальше на вкладке срок этого круга. */
+const PAGE_TITLE = document.title;
+
 export class Hud {
   readonly el: HTMLElement;
   readonly balance = h('b', { class: 'score__num' }, '0');
@@ -104,7 +107,7 @@ export class Hud {
     if (this.word.textContent === word) return;
     this.word.textContent = word;
     this.timer.setAttribute('aria-label', `${T.timerTop}: ${T.timerNumber} ${word}`);
-    document.title = `${T.title}: ще ${T.timerNumber} ${word}`;
+    document.title = index ? `${T.title}: ще ${T.timerNumber} ${word}` : PAGE_TITLE;
   }
 
   update(state: GameState): void {

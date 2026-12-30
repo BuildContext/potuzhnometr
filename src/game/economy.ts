@@ -30,6 +30,9 @@ export const isMap = (index: number) => sceneDef(index).next === null;
 export const FOLDER_SCENE = SCENES.findIndex(({ rows }) => rows.some((row) => isFolder(row.kind)));
 const PARTNERS = SCENES.findIndex(({ id }) => id === 'partners');
 
+/** Міндіч сидит у себя, пока не довезёт кофе до Монако. Довёз — открылась карта, а за шлагбаумом осталось кресло с табличкой. */
+export const hasLeft = (state: GameState) => state.scenes.length > FOLDER_SCENE + 1;
+
 /** Папки, которые ещё при деле. За арестованные уже не платят. */
 export const heldCases = (state: GameState) => state.cases.items.filter((item) => item.status !== 'seized');
 

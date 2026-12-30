@@ -1,5 +1,6 @@
 // Картинка по имени: настоящий спрайт из assets/sprites, а пока его нет — рисунок кодом.
-import { portrait, SCENES } from '../data/scenes.ts';
+import { portrait, SCENES, type CastMember } from '../data/scenes.ts';
+import { hasLeft } from '../game/economy.ts';
 import { level, type GameState } from '../game/state.ts';
 import { FACES } from './faces.ts';
 import { placeholder } from './placeholders.ts';
@@ -17,11 +18,21 @@ export const hasOwn = (name: string) => sprites.has(name) || name in FACES;
 
 export const art = (name: string): string => sprites.get(name) ?? placeholder(name);
 
-/** Кто на этой сцене прямо сейчас. С первой плёнкой Міндіч уезжает, остаётся кресло с табличкой. */
+/** Кто из партнёров сейчас на трибуне: следующий выходит с каждым уровнем «Ривка». */
+function castOf(state: GameState, index: number): CastMember | undefined {
+  const { cast } = SCENES[index]!;
+  const scene = state.scenes[index];
+  return cast?.[Math.min(scene ? level(scene, 'dash') : 0, cast.length - 1)];
+}
+
+/** Кто на этой сцене прямо сейчас. Міндіч уехал — остаётся кресло с табличкой. */
 export const heroOf = (state: GameState, index: number): string => {
   const { hero, silent } = SCENES[index]!;
-  return silent && state.cases.tapes > 0 ? `${hero}_gone` : hero;
+  return silent && hasLeft(state) ? `${hero}_gone` : castOf(state, index)?.hero ?? hero;
 };
+
+/** С чего начинаются имена его записей. */
+export const voiceOf = (state: GameState, index: number): string => castOf(state, index)?.voice ?? SCENES[index]!.id;
 
 /** В каком он образе. Меняется с каждым уровнем «Ривка», а кто стареет, тот ещё и с каждым кругом. */
 export function lookOf(state: GameState, index: number): string {
