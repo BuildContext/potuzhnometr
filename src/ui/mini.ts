@@ -52,6 +52,8 @@ export interface Game {
   press?(x?: number, y?: number): void;
   /** Палец едет по экрану, не отрываясь. */
   move?(x: number, y: number): void;
+  /** Где курсор мыши или тачпада, в точках мира. null — целятся пальцем. */
+  hover?(at: { x: number; y: number } | null): void;
   release?(): void;
   /** Другая клавиша. true — она наша. */
   key?(code: string): boolean;
@@ -105,15 +107,21 @@ export class Mini {
   private timers: ReturnType<typeof setTimeout>[] = [];
   /** Чей палец держит экран. −1 — ничей, −2 — пробел. */
   private finger = -1;
+  /** Где курсор, в точках экрана. */
+  private mouse: { x: number; y: number } | null = null;
 
   constructor() {
     this.el.addEventListener('pointerdown', (e) => {
       if (this.stage !== 'play' || e.button !== 0 || this.finger !== -1 || (e.target as Element).closest('button')) return;
       e.preventDefault();
       this.finger = e.pointerId;
+      this.point(e);
       this.game?.press?.(e.clientX / this.scale, e.clientY / this.scale);
     });
-    addEventListener('pointermove', (e) => { if (e.pointerId === this.finger && this.stage === 'play') this.game?.move?.(e.clientX / this.scale, e.clientY / this.scale); });
+    addEventListener('pointermove', (e) => {
+      if (e.pointerId === this.finger && this.stage === 'play') this.game?.move?.(e.clientX / this.scale, e.clientY / this.scale);
+      this.point(e);
+    });
     for (const name of ['pointerup', 'pointercancel'] as const) addEventListener(name, (e) => { if (e.pointerId === this.finger) this.lift(); });
     // Окно потеряло фокус: отпускания пробела уже не услышим.
     addEventListener('blur', () => this.lift());
@@ -169,11 +177,20 @@ export class Mini {
     void ready([...kind.arts, ...(kind.bg ? [kind.bg] : [])]).then(() => { clearTimeout(timer); go.disabled = false; });
   }
 
+  /** Запоминает, где курсор: игра могла начаться пробелом, а мышь уже стоит. */
+  private point({ pointerType, clientX: x, clientY: y }: PointerEvent): void {
+    this.mouse = pointerType === 'mouse' ? { x, y } : null;
+    if (this.stage === 'play') this.hover();
+  }
+
+  private hover(): void { this.game?.hover?.(this.mouse && { x: this.mouse.x / this.scale, y: this.mouse.y / this.scale }); }
+
   private go(): void {
     this.card.hidden = true;
     this.stage = this.el.dataset.stage = 'play';
     this.button = null;
     this.el.focus({ preventScroll: true });
+    this.hover();
     this.game!.begin();
   }
 

@@ -47,6 +47,8 @@ try { const saved = localStorage.getItem(CALM_KEY); chosen = saved === null ? nu
 
 /** Без тряски и вспышек. Стили узнают об этом по data-calm на <html>. */
 export const calm = { get matches(): boolean { return chosen ?? system.matches; } };
+/** Главное, чем целятся, — мышь или тачпад. Так же решают стили подсказок. */
+export const cursor = matchMedia('(hover: hover) and (pointer: fine)');
 const markCalm = () => { document.documentElement.toggleAttribute('data-calm', calm.matches); };
 system.addEventListener('change', markCalm);
 markCalm();

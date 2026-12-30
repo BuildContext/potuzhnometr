@@ -22,6 +22,10 @@ const TALKS: Partial<Record<number, keyof typeof SAID.raccoon>> = { 1: 'net', 2:
 const CRY = 0.78;
 /** Сколько секунд видны слова єнота и медведей. */
 const READ = { raccoon: 1.7, bears: 1.4 };
+/** Дрон, которого сбила шапка, падает не отвесно: какая доля хода у него осталась. */
+const FALLS = 0.4;
+/** Куда у шапки смотрит нос, градусы: взлетает — вверх, падает — вниз. */
+const nose = (vy: number) => clamp(vy / 12, -42, 42);
 /** Берега. w — ширина левого, лёжа и стоя, shore — где он кончается. from — через сколько точек после финиша начинается правый, lawn — где на нём садиться,
  *  grass — насколько трава выше воды, sign — середина доски над дверью, доли картинки. */
 const CAGE = { w: [440, 420], shore: [100, 250] } as const;
@@ -42,6 +46,8 @@ interface Stand {
   lean: Spring;
   passed: boolean;
 }
+/** Шапка в полёте. born — когда вылетела, shift — с чего начинает покачиваться. spin — отскочила и кувыркается. */
+interface Cap { el: HTMLElement; born: number; shift: number; turn: number; spin: number }
 /** Медведь, который уже падает в воду или плавает. */
 interface Falling { el: HTMLImageElement; x: number; y: number; vx: number; vy: number; turn: number; spin: number; wet: boolean; stand: Stand; top: boolean }
 
@@ -59,7 +65,7 @@ class RaccoonGame implements Game {
   private words = h('p', { class: 'mini__bubble is-above', hidden: true });
   private sign = h('b', { class: 'mini-raccoon__sign' }, SAID.home);
   private stands: Stand[];
-  private hats = new Map<Hat, HTMLElement>();
+  private hats = new Map<Hat, Cap>();
   private falling: Falling[] = [];
   private tilt = new Spring(90, 9);
   private up = false;
@@ -232,6 +238,7 @@ class RaccoonGame implements Game {
     if (this.next) this.said.delete(this.next);
     this.next = null;
     this.words.hidden = true;
+    this.shake(end);
     const stand = this.stands.find(({ gate }) => gate === nextGate(flight));
     if (end === 'bear' && stand) {
       // Єнот уже в сачке: дрона отдельно больше нет.
@@ -253,6 +260,20 @@ class RaccoonGame implements Game {
     this.play.miss(end, end === 'hat' ? 1700 : 1300);
   }
 
+  /** Река встала, а шапки летят как летели и только потом теряют ход. Та, что попала, отскакивает вверх. */
+  private shake(end: Crash): void {
+    const { flight } = this;
+    for (const hat of flight.hats) hat.vx -= flight.speed * (end === 'hat' ? 1 - FALLS : 1);
+    if (end !== 'hat') return;
+    const far = ({ x, y }: Hat) => Math.hypot(x - flight.x, y - flight.y);
+    const hit = flight.hats.reduce((a, b) => (far(b) < far(a) ? b : a));
+    const was = nose(hit.vy);
+    hit.vx = flight.speed * FALLS - 60;
+    hit.vy = 360;
+    const cap = this.hats.get(hit);
+    if (cap) Object.assign(cap, { spin: 560, turn: was - nose(hit.vy) });
+  }
+
   /** Плюх: из воды торчат єнот и дрон. */
   private dunk(): void {
     const { sea, zoom } = this.size;
@@ -269,15 +290,16 @@ class RaccoonGame implements Game {
   private settle(dt: number): void {
     const { flight, after } = this;
     for (const hat of flight.hats) {
-      hat.x += hat.vx * 0.5 * dt;
+      hat.vx *= Math.exp(-1.8 * dt);
+      hat.x += hat.vx * dt;
       hat.y += hat.vy * dt;
-      hat.vy -= 900 * dt;
+      hat.vy -= 760 * dt;
     }
-    flight.hats = flight.hats.filter(({ y }) => y > -20);
+    flight.hats = flight.hats.filter(({ y }) => y > 0);
     if (this.ended === 'hat' && !this.drone.classList.contains('is-wet')) {
       flight.vy -= 900 * dt;
       flight.y += flight.vy * dt;
-      flight.x += flight.speed * 0.4 * dt;
+      flight.x += flight.speed * FALLS * dt;
       if (flight.y < 30) this.dunk();
     }
     if (this.ended === 'won') this.land(dt, after);
@@ -335,7 +357,7 @@ class RaccoonGame implements Game {
   private sweep(): void {
     for (const { el } of this.falling) el.remove();
     this.falling = [];
-    for (const el of this.hats.values()) el.remove();
+    for (const { el } of this.hats.values()) el.remove();
     this.hats.clear();
     for (const { shout } of this.stands) shout.hidden = true;
   }
@@ -365,7 +387,7 @@ class RaccoonGame implements Game {
     }
     put(this.sign, home + this.home.offsetWidth * HOME.sign[0], roof + this.home.offsetHeight * HOME.sign[1], -1, zoom);
     for (const stand of this.stands) this.drawStand(stand, dt, time * still);
-    this.drawHats(time);
+    this.drawHats(dt);
     this.drawFalling(dt, time * still);
 
     // Дрон кренится туда, куда летит. В сетке висит вместе с ней.
@@ -423,18 +445,29 @@ class RaccoonGame implements Game {
   /** Где облачко под плотом. */
   private deep(el: HTMLElement): number { return Math.min(this.size.sea + 40 * this.size.zoom, this.play.h - el.offsetHeight - 10); }
 
-  private drawHats(time: number): void {
-    const { zoom } = this.size;
-    for (const hat of this.flight.hats) {
-      let el = this.hats.get(hat);
-      if (!el) {
-        el = pic('fur_hat_2', 'mini-raccoon__hat', 72 * zoom);
-        this.hats.set(hat, el);
-        this.play.world.insertBefore(el, this.shade);
+  /** Ушанка летит носом вперёд по своей дуге и чуть покачивается, каждая в свой такт. Из лапы вылетает мелкой и сразу вырастает. */
+  private drawHats(dt: number): void {
+    const { zoom, sea } = this.size;
+    const { hats } = this.flight;
+    for (const hat of hats) {
+      let cap = this.hats.get(hat);
+      if (!cap) {
+        cap = { el: pic('fur_hat_2', 'mini-raccoon__hat', 72 * zoom), born: this.clock, shift: this.hats.size * 2.4, turn: 0, spin: 0 };
+        this.hats.set(hat, cap);
+        this.play.world.insertBefore(cap.el, this.shade);
       }
-      put(el, this.x(hat.x), this.y(hat.y), Math.sin(time * 9 + hat.vy) * 14);
+      const age = this.clock - cap.born;
+      if (!calm.matches) cap.turn += cap.spin * dt;
+      const rock = calm.matches ? 0 : Math.sin(age * 6.5 + cap.shift) * 9;
+      put(cap.el, this.x(hat.x), this.y(hat.y), cap.turn + nose(hat.vy) + rock, 0.5 + 0.5 * smooth(age / 0.16));
     }
-    for (const [hat, el] of this.hats) if (!this.flight.hats.includes(hat)) { el.remove(); this.hats.delete(hat); }
+    for (const [hat, { el }] of this.hats) {
+      if (hats.includes(hat)) continue;
+      const x = this.x(hat.x);
+      if (hat.y <= 0 && x > 0) flash(this.play.world, pic('splash', 'mini__splash', 84 * zoom), x, sea + 6);
+      el.remove();
+      this.hats.delete(hat);
+    }
   }
 
   private drawFalling(dt: number, time: number): void {

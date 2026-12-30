@@ -91,6 +91,8 @@ export function tickFlight(flight: Flight, dt: number, up: boolean, random: Rand
     hat.y += hat.vy * dt;
     hat.vy -= R.hat.weight * dt;
   }
+  // Упала в воду — уже никого не заденет.
+  flight.hats = flight.hats.filter(({ y }) => y > 0);
   return { end: crash(flight), thrown };
 }
 

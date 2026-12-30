@@ -977,10 +977,9 @@ export class App {
   /* ---------- цикл ---------- */
 
   /** Двигает время. Возвращает прошедшие секунды для анимаций. */
-  private step(): number {
-    const now = performance.now();
+  private step(now = performance.now()): number {
     const dt = Math.max(0, (now - this.last) / 1000);
-    this.last = now;
+    this.last = Math.max(this.last, now);
     if (dt > ASLEEP_AFTER) this.wokeUp(dt);
     else {
       tick(this.state, dt, this.paused, now < this.ownUntil);
@@ -995,7 +994,8 @@ export class App {
   }
 
   private frame = (now: number): void => {
-    const dt = this.step();
+    // По часам экрана, а не по своим: тогда всё, что летит, проходит за кадр одинаковый путь.
+    const dt = this.step(now);
     const { state, stage } = this;
     if (state.view !== this.shownView) this.showScene();
     const i = state.view;
@@ -1019,7 +1019,7 @@ export class App {
       this.offerAt = Math.max(this.offerAt, now + 500);
     }
     stage.frame(dt, now / 1000);
-    this.hud.frame(state, dt);
+    this.hud.frame(state, dt, this.mini.open || this.curtain.active);
     this.fx.frame(dt);
     this.bonus.frame(pending);
     this.toast.frame(state, this.paused || this.curtain.active);

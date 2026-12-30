@@ -21,7 +21,7 @@ import { dropPiece, newJigsaw, slip, tickJigsaw, turnPiece, wipe } from '../src/
 import { COMBOS, decide, newDeal, newPoker, nextDeal, PLANS, rate, tickPoker, type Deal, type PlanId, type PlayingCard } from '../src/game/minis/poker.ts';
 import { backOff, metres, netOf, newFlight, nextGate, tall, tickFlight, topOf, type Flight } from '../src/game/minis/raccoon.ts';
 import { ahead, clearRoute, newRoute, steer, tickRoute } from '../src/game/minis/route.ts';
-import { extend, FULL, laid, newWall, percent, tapWall, tickWall, type HandKind } from '../src/game/minis/wall.ts';
+import { aim, extend, FULL, laid, newWall, percent, rowOf, spot, tapWall, tickWall, type Hand, type HandKind } from '../src/game/minis/wall.ts';
 import { deserialize, serialize } from '../src/game/save.ts';
 import { newGame } from '../src/game/state.ts';
 import { A, close, D, N, P, pay, seeded, upTo, W } from './help.ts';
@@ -209,8 +209,19 @@ test('«Арестовалол»: кто не капает, у того пани
     }) === 'won';
   });
   assert.ok(won > 0.6, String(won));
-  for (const { text, size } of NEWS_FLOOD) assert.ok(text.length <= 24 && size in B.DROPS.news, text);
-  for (const size of Object.keys(B.DROPS.news)) assert.ok(NEWS_FLOOD.filter((one) => one.size === size).length > 1, 'иначе одно и то же подряд');
+  for (const { text, size } of NEWS_FLOOD) assert.ok(size in B.DROPS.news, text);
+  for (const size of Object.keys(B.DROPS.news)) assert.ok(NEWS_FLOOD.filter((one) => one.size === size).length >= B.DROPS.show.places, 'иначе на экране две одинаковые');
+});
+
+test('«Арестовалол»: новость стоит на месте, пока её не прочли, и помещается в две короткие строки', () => {
+  const { lead, stay, places } = B.DROPS.show;
+  assert.ok(lead + stay >= 3);
+  for (let i = 0; i < 300; i++) {
+    const { news } = newDrops(seeded(i + 1));
+    // Место займёт только новость, что вышла на places позже.
+    for (const [k, { at }] of news.entries()) assert.ok((news[k + places]?.at ?? Infinity) - at > 1.9, `${i} ${k}`);
+  }
+  for (const { text } of NEWS_FLOOD) assert.ok([...text.matchAll(/ /g)].some(({ index }) => index <= 12 && text.length - index - 1 <= 12), text);
 });
 
 test('«Карти є»: тризуб едет ровно туда, куда его везут, а пары не повторяются подряд', () => {
@@ -688,6 +699,61 @@ test('«Стіна»: кто бьёт по рукам, достраивает, �
   const first = (react: number, every: number) => share(150, (i) => play(i * 7919 + 1, react, every) === 0);
   assert.ok(first(0.45, 0.36) > 0.9, String(first(0.45, 0.36)));
   assert.ok(first(9, 0.36) < 0.2, String(first(9, 0.36)));
+});
+
+test('«Стіна»: курсор достаёт до чужой руки рядом, свою задевает только прямо под собой, кирпич кладёт на место под собой', () => {
+  const wall = newWall(seeded(1), 0, true);
+  wall.cols = [3, 2, 5, 5, 5, 2, 3];
+  const reach = (kind: HandKind, col: number) => { wall.hands = [{ id: 1, kind, col, stage: 'down', time: 0, hits: 0, brick: kind === 'mason' }]; return spot(col, rowOf(wall, wall.hands[0]!)); };
+  assert.equal(aim(wall, spot(1, 2))?.col, 1);
+  assert.equal(aim(wall, 3.4), null, 'здесь стена уже до верха');
+  let at = reach('suit', 5);
+  assert.equal(aim(wall, at - 0.7)?.hand?.kind, 'suit');
+  assert.equal(aim(wall, at - 0.9)?.hand ?? null, null);
+  at = reach('mason', 5);
+  assert.equal(aim(wall, at)?.hand?.kind, 'mason');
+  assert.equal(aim(wall, at + 0.6)?.hand ?? null, null);
+  // Между соседними свободными столбиками мёртвых мест нет.
+  wall.hands = [];
+  for (let n = 0; n < 40; n++) {
+    wall.cols = Array.from({ length: B.WALL.cols }, (_, i) => Math.floor(seeded(n * 31 + i)() * B.WALL.rows));
+    for (let x = 0.5; x < B.WALL.cols - 0.5; x += 0.05) assert.ok(aim(wall, x), `${wall.cols} ${x}`);
+  }
+});
+
+test('«Стіна»: с тачпада проходится, хотя курсору до руки ещё ехать, а щёлкать не глядя бесполезно', () => {
+  const { near } = B.WALL.cursor;
+  /** Дорога курсора по закону Фиттса: bit — секунд на бит пути, tap — на само нажатие. react — когда замечает руку, think — выбирает следующую цель. */
+  const play = (seed: number, { tap, bit, react, think }: { tap: number; bit: number; react: number; think: number }, blind = false) => {
+    const [random, own] = [seeded(seed), seeded(seed + 77)];
+    const wall = newWall(random, 0, true);
+    const click = (x: number) => { const to = aim(wall, x); if (to) tapWall(wall, to.col); };
+    for (let misses = 0, time = 0, busy = 0.4, at = 3.5, goal: number | null = null; ;) {
+      time += DT;
+      const { end } = tickWall(wall, DT, random);
+      if (end === 'won') return misses;
+      if (end) { if (++misses === B.MINI.tries) return misses; extend(wall); goal = null; busy = time + 0.6; }
+      if (time < busy) continue;
+      if (blind) { click(3.5); busy = time + 0.25; continue; }
+      if (goal !== null) { at = goal + (own() - 0.5) * 0.3; click(at); goal = null; busy = time + think; continue; }
+      // Ехать не до середины, а до края досягаемости.
+      const stop = (x: number, far: number) => (Math.abs(x - at) <= far * 0.75 ? at : x - Math.sign(x - at) * far * 0.5);
+      const road = (x: number) => tap + bit * Math.log2(Math.abs(x - at) + 1);
+      const late = (hand: Hand) => (hand.stage === 'up' ? 0 : 10);
+      const bad = wall.hands.filter(({ kind, stage, time: seen }) => kind !== 'mason' && stage !== 'ouch' && (stage !== 'down' || seen > react))
+        .map((hand) => ({ x: stop(spot(hand.col, rowOf(wall, hand)), near), hand })).sort((a, b) => late(a.hand) + road(a.x) - late(b.hand) - road(b.x))[0];
+      const free = wall.cols.flatMap((n, i) => (n >= B.WALL.rows || wall.hands.some((one) => one.col === i && one.stage !== 'ouch') ? [] : [stop(spot(i, n), 0.6)]));
+      goal = bad?.x ?? (wall.stock && free.length ? free.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a)) : null);
+      if (goal !== null) busy = time + road(goal);
+    }
+  };
+  const pad = { tap: 0.24, bit: 0.31, react: 0.4, think: 0.14 };
+  const slow = { tap: 0.3, bit: 0.4, react: 0.5, think: 0.2 };
+  const tries = (most: number, who: typeof pad, blind = false) => share(150, (i) => play(i * 7919 + 1, who, blind) <= most);
+  assert.ok(tries(0, pad) > 0.65, `обычный с первой: ${tries(0, pad)}`);
+  assert.ok(tries(2, pad) > 0.97, `обычный за три: ${tries(2, pad)}`);
+  assert.ok(tries(2, slow) > 0.7, `медленный за три: ${tries(2, slow)}`);
+  assert.ok(tries(2, pad, true) < 0.1, `не глядя: ${tries(2, pad, true)}`);
 });
 
 test('миниигры: пока идёт игра, автофарм копит, и цель не убегает', () => {
